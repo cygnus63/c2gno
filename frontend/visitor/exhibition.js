@@ -1,0 +1,832 @@
+const ADMIN_TOKEN_KEY = "c2gno.admin.token";
+const slug = document.body.dataset.slug;
+
+const state = {
+  theme: localStorage.getItem("c2gno.theme") || "light",
+  lang: localStorage.getItem("c2gno.lang") || "ko",
+  adminToken: localStorage.getItem(ADMIN_TOKEN_KEY) || "",
+  adminIdentity: null,
+  exhibition: null,
+};
+
+const t = {
+  ko: {
+    statusActive: "진행 중", statusEnded: "종료", statusHidden: "숨김",
+    uploadDrop: "사진을 드래그하거나 클릭해서 선택",
+    uploadSupport: "JPG, PNG, HEIC 지원 · 여러 장 선택 가능",
+    errNoFile: "파일을 선택해주세요.",
+    uploadDone: "완료!",
+    errUploadFail: "업로드 실패",
+    errNetwork: "네트워크 오류",
+    confirmDelPhoto: "이 사진을 삭제할까요?",
+    confirmDelExh: "이 전시를 삭제할까요?",
+    notFound: "전시를 찾을 수 없습니다.",
+    adminEditExhibition: "전시 수정",
+    adminUploadPhotos: "사진 업로드",
+    adminDelete: "삭제",
+    adminSave: "저장",
+    closeMenu: "메뉴 닫기", openMenu: "메뉴 열기",
+    close: "닫기", prev: "이전", next: "다음"
+  },
+  en: {
+    statusActive: "Active", statusEnded: "Ended", statusHidden: "Hidden",
+    uploadDrop: "Drag or click to select photos",
+    uploadSupport: "Supports JPG, PNG, HEIC · Multiple selection allowed",
+    errNoFile: "Please select a file.",
+    uploadDone: "Done!",
+    errUploadFail: "Upload failed",
+    errNetwork: "Network error",
+    confirmDelPhoto: "Delete this photo?",
+    confirmDelExh: "Delete this exhibition?",
+    notFound: "Exhibition not found.",
+    adminEditExhibition: "Edit Exhibition",
+    adminUploadPhotos: "Upload Photos",
+    adminDelete: "Delete",
+    adminSave: "Save Changes",
+    closeMenu: "Close menu", openMenu: "Open menu",
+    close: "Close", prev: "Previous", next: "Next"
+  }
+};
+const i18n = () => t[state.lang] || t.ko;
+
+const statusLabel = (s) => s === "ACTIVE" ? i18n().statusActive : s === "ENDED" ? i18n().statusEnded : s === "HIDDEN" ? i18n().statusHidden : s;
+
+const GRADIENTS = [
+  ["#0f0c29", "#302b63", "#24243e"],
+  ["#1a1a2e", "#16213e", "#0f3460"],
+  ["#2d1b69", "#11998e", "#38ef7d"],
+  ["#0f2027", "#203a43", "#2c5364"],
+  ["#232526", "#414345", "#6e6e6e"],
+  ["#1c1c1c", "#3d3d3d", "#5a5a5a"],
+  ["#0d0d0d", "#1a1a1a", "#4a4a4a"],
+  ["#141414", "#2e2e2e", "#888888"],
+  ["#0a0a0a", "#1e1e1e", "#3c3c3c"],
+  ["#111111", "#292929", "#555555"],
+  ["#080808", "#181818", "#404040"],
+  ["#0c0c0c", "#222222", "#484848"],
+  ["#050505", "#151515", "#383838"],
+  ["#0e0e0e", "#1f1f1f", "#424242"],
+  ["#090909", "#1c1c1c", "#3a3a3a"],
+];
+
+let _gradientIndex = 0;
+function placeholderImage(label, width = 900, height = 1200) {
+  const palette = GRADIENTS[_gradientIndex % GRADIENTS.length];
+  _gradientIndex++;
+  const [c1, c2, c3] = palette;
+  const isPortrait = height > width;
+  const textY = isPortrait ? "52%" : "50%";
+  const fontSize = Math.max(28, Math.round(Math.min(width, height) * 0.048));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">
+    <defs>
+      <linearGradient id="g${_gradientIndex}" x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0%" stop-color="${c1}" />
+        <stop offset="50%" stop-color="${c2}" />
+        <stop offset="100%" stop-color="${c3}" />
+      </linearGradient>
+      <filter id="noise"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feBlend in="SourceGraphic" mode="multiply" result="blend"/><feComposite in="blend" in2="SourceGraphic" operator="in"/></filter>
+    </defs>
+    <rect width="100%" height="100%" fill="url(#g${_gradientIndex})" />
+    <rect width="100%" height="100%" fill="rgba(0,0,0,0.18)" filter="url(#noise)" />
+    <text x="50%" y="${textY}" fill="rgba(255,255,255,0.82)" font-size="${fontSize}" text-anchor="middle" dominant-baseline="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" letter-spacing="0.04em">${label}</text>
+  </svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+const mockPhotoSpecs = [];
+
+function mockFeedItems() {
+  return [];
+}
+
+function mockExhibitions() {
+  return [];
+}
+
+let lastScrollY = 0;
+
+// Prevent pinch-to-zoom on iOS devices
+document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+
+function qs(selector) {
+  return document.querySelector(selector);
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
+function applyPreferences() {
+  document.documentElement.dataset.theme = state.theme;
+  document.body.dataset.admin = state.adminIdentity ? "true" : "false";
+}
+
+async function requestJson(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (options.auth && state.adminToken) {
+    headers.set("Authorization", `Bearer ${state.adminToken}`);
+  }
+  const response = await fetch(path, { ...options, headers });
+  if (!response.ok) {
+    let detail = "Request failed";
+    try {
+      const payload = await response.json();
+      detail = payload.detail || detail;
+    } catch {
+      detail = response.statusText || detail;
+    }
+    throw new Error(detail);
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+async function verifyAdminSession() {
+  if (!state.adminToken) return;
+  try {
+    state.adminIdentity = await requestJson("/api/admin/me", { auth: true });
+  } catch {
+    state.adminToken = "";
+    state.adminIdentity = null;
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
+  }
+}
+
+async function bootAnalytics() {
+  const inlineGa4Id = document.body.dataset.ga4;
+  const ga4Id =
+    inlineGa4Id ||
+    (await fetch("/api/public/config")
+      .then((response) => response.json())
+      .then((data) => data.ga4_measurement_id)
+      .catch(() => ""));
+  if (!ga4Id) return;
+  const script = document.createElement("script");
+  script.async = true;
+  script.src = `https://www.googletagmanager.com/gtag/js?id=${ga4Id}`;
+  document.head.appendChild(script);
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function gtag() {
+    window.dataLayer.push(arguments);
+  };
+  window.gtag("js", new Date());
+  window.gtag("config", ga4Id);
+}
+
+function photoForExhibition(exhibition) {
+  if (exhibition.cover_photo_id) {
+    const cover = (exhibition.photos || []).find(p => p.id === exhibition.cover_photo_id);
+    if (cover && (cover.thumb_url || cover.webp_url)) return cover;
+  }
+  return (exhibition.photos || []).find((photo) => photo.thumb_url || photo.webp_url) || (exhibition.photos || [])[0] || null;
+}
+
+function buildPhotoCard(photo, title) {
+  return `
+    <div class="photo-item admin-manageable" data-photo="${photo.webp_url}" data-meta="${escapeHtml(photo.lens || '')} ${escapeHtml(photo.shutter_speed || '')}">
+      ${state.adminIdentity ? `<div class="admin-card-actions photo-actions"><button type="button" class="admin-mini-button danger js-admin-delete-photo" data-photo-id="${photo.id}">${i18n().adminDelete}</button></div>` : ""}
+      <img loading="lazy" src="${photo.thumb_url || photo.webp_url}" alt="${escapeHtml(title)}" />
+      <div class="photo-overlay">
+        <span class="photo-title">${escapeHtml(title)}</span>
+      </div>
+    </div>
+  `;
+}
+
+function exhibitionHtml(exhibition) {
+  const title = state.lang === "en" ? exhibition.title_en : exhibition.title_ko;
+  const description = state.lang === "en" ? exhibition.description_en : exhibition.description_ko;
+  const photos = [...exhibition.photos].reverse().map((photo) => buildPhotoCard(photo, title)).join("");
+  const cover = photoForExhibition(exhibition);
+  const coverUrl = cover ? (cover.webp_url || cover.thumb_url) : "";
+  const adminHeroActions = state.adminIdentity
+    ? `
+      <div class="admin-inline-actions">
+        <button type="button" class="toggle js-admin-edit-exhibition">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+          <span class="btn-text">${i18n().adminEditExhibition}</span>
+        </button>
+        <button type="button" class="toggle js-admin-upload">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          <span class="btn-text">${i18n().adminUploadPhotos}</span>
+        </button>
+        <button type="button" class="toggle danger js-admin-delete-exhibition">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+          <span class="btn-text">${i18n().adminDelete}</span>
+        </button>
+      </div>
+    `
+    : "";
+
+  return `
+    <header class="site-header">
+      <a class="site-mark" href="/" aria-label="c2gno home">
+        <img class="logo logo-light" src="/logo_black.png" alt="c2gno" />
+        <img class="logo logo-dark" src="/logo_white.png" alt="c2gno" />
+      </a>
+      <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false">
+        <span class="hamburger-bar"></span>
+        <span class="hamburger-bar"></span>
+        <span class="hamburger-bar"></span>
+      </button>
+      <nav class="site-nav" id="site-nav">
+        <a href="/gallery.html">Gallery</a>
+        <a href="/exhibition.html" aria-current="page">Exhibition</a>
+        <a href="/about.html">About</a>
+      </nav>
+    </header>
+    ${coverUrl ? `
+    <section class="exhibition-hero">
+      <div class="exhibition-hero-bg">
+        <img src="${coverUrl}" alt="${escapeHtml(title)}" />
+        <div class="exhibition-hero-overlay"></div>
+      </div>
+      <div class="exhibition-hero-content shell">
+        <p class="eyebrow">${statusLabel(exhibition.status)}</p>
+        <h1 id="exhibition-page-title">${escapeHtml(title)}</h1>
+        <p>${escapeHtml(description || exhibition.slug)}</p>
+        ${adminHeroActions}
+      </div>
+    </section>
+    ` : `
+    <div class="shell">
+      <section class="page-hero">
+        <p class="eyebrow">${statusLabel(exhibition.status)}</p>
+        <h1 id="exhibition-page-title">${escapeHtml(title)}</h1>
+        <p>${escapeHtml(description || exhibition.slug)}</p>
+        ${adminHeroActions}
+      </section>
+    </div>
+    `}
+    <main class="shell">
+      <section class="section-heading" style="margin-top: 32px;">
+        <div>
+          <p class="eyebrow">Photos</p>
+        </div>
+        <a class="section-link" href="/exhibition.html">All Exhibitions</a>
+      </section>
+      <section>
+        <div id="feed-grid">${photos}</div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="shell footer-inner">© 2026 CIGNO. ALL RIGHTS RESERVED.</div>
+    </footer>
+    <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+      <button class="close-lightbox" id="close-lightbox" type="button" aria-label="${i18n().close}">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M1 1L17 17M17 1L1 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button class="lightbox-nav lightbox-nav-prev" id="lightbox-prev" type="button" aria-label="${i18n().prev}">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M13 3L6 10L13 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button class="lightbox-nav lightbox-nav-next" id="lightbox-next" type="button" aria-label="${i18n().next}">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M7 3L14 10L7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <img id="lightbox-image" alt="" />
+      <div id="lightbox-meta"></div>
+    </div>
+    <div id="admin-modal" class="admin-modal hidden" aria-hidden="true">
+      <div class="admin-modal-backdrop" data-admin-close="true"></div>
+      <div class="admin-modal-dialog">
+        <button type="button" class="admin-modal-close" data-admin-close="true" aria-label="${i18n().close}">
+          <svg width="14" height="14" viewBox="0 0 18 18" fill="none"><path d="M1 1L17 17M17 1L1 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+        <div id="admin-modal-content"></div>
+      </div>
+    </div>
+  `;
+}
+
+function bindPageActions() {
+  const lightbox = qs("#lightbox");
+  const lightboxImage = qs("#lightbox-image");
+  const lightboxMeta = qs("#lightbox-meta");
+  let photoButtons = [];
+  let currentPhotoIndex = 0;
+
+  function openLightboxAt(index, direction) {
+    const btn = photoButtons[index];
+    if (!btn) return;
+    currentPhotoIndex = index;
+    lightboxImage.src = btn.dataset.photo;
+    lightboxMeta.textContent = btn.dataset.meta;
+    
+    lightboxImage.style.animation = '';
+    
+    const prevBtn = qs("#lightbox-prev");
+    const nextBtn = qs("#lightbox-next");
+    if (prevBtn) prevBtn.style.display = (index <= 0) ? "none" : "";
+    if (nextBtn) nextBtn.style.display = (index >= photoButtons.length - 1) ? "none" : "";
+
+    lightbox.classList.remove("hidden");
+  }
+
+  function closeLightbox() {
+    lightbox.classList.add("hidden");
+  }
+
+  photoButtons = Array.from(document.querySelectorAll("[data-photo]"));
+  photoButtons.forEach((button, index) => {
+    button.addEventListener("click", () => {
+      openLightboxAt(index);
+      if (typeof window.gtag === "function") {
+        window.gtag("event", "view_exhibition", { exhibition_slug: slug });
+      }
+    });
+  });
+
+  // Hamburger menu toggle
+  const hamburger = qs("#hamburger");
+  const siteNav = qs("#site-nav");
+  if (hamburger && siteNav) {
+    hamburger.addEventListener("click", () => {
+      const expanded = hamburger.getAttribute("aria-expanded") === "true";
+      hamburger.setAttribute("aria-expanded", !expanded);
+      siteNav.classList.toggle("active");
+    });
+  }
+
+  qs("#close-lightbox")?.addEventListener("click", closeLightbox);
+  qs("#lightbox")?.addEventListener("click", (event) => {
+    if (event.target === lightbox) closeLightbox();
+  });
+  qs("#lightbox-prev")?.addEventListener("click", () => {
+    if (currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1, 'prev');
+  });
+  qs("#lightbox-next")?.addEventListener("click", () => {
+    if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!lightbox || lightbox.classList.contains("hidden")) return;
+    if (event.key === "Escape") closeLightbox();
+    if (event.key === "ArrowLeft" && currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1, 'prev');
+    if (event.key === "ArrowRight" && currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
+  });
+
+  // Touch Swipe Gestures for Lightbox
+  let touchStartX = 0;
+  let touchStartY = 0;
+  if (lightbox) {
+    lightbox.addEventListener("touchstart", (e) => {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+
+    lightbox.addEventListener("touchend", (e) => {
+      const touchEndX = e.changedTouches[0].clientX;
+      const touchEndY = e.changedTouches[0].clientY;
+      const diffX = touchEndX - touchStartX;
+      const diffY = touchEndY - touchStartY;
+
+      // Ensure the swipe is horizontal and meets a minimum swipe threshold (50px)
+      if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
+        if (diffX > 0 && currentPhotoIndex > 0) {
+          openLightboxAt(currentPhotoIndex - 1, 'prev');
+        } else if (diffX < 0 && currentPhotoIndex < photoButtons.length - 1) {
+          openLightboxAt(currentPhotoIndex + 1, 'next');
+        }
+      }
+    }, { passive: true });
+  }
+  let footerClickCount = 0;
+  let footerClickTimer = null;
+  const footerInner = qs(".footer-inner");
+  if (footerInner) {
+    footerInner.addEventListener("click", () => {
+      if (state.adminIdentity) return;
+      footerClickCount++;
+      clearTimeout(footerClickTimer);
+      if (footerClickCount >= 5) {
+        footerClickCount = 0;
+        openLoginModal();
+      } else {
+        footerClickTimer = setTimeout(() => {
+          footerClickCount = 0;
+        }, 500);
+      }
+    });
+  }
+}
+
+function setupRevealHeader() {
+  const header = qs(".site-header");
+  if (!header) return;
+  lastScrollY = window.scrollY;
+  window.addEventListener(
+    "scroll",
+    () => {
+      const currentY = window.scrollY;
+      document.body.classList.toggle("header-scrolled", currentY > 24);
+      if (currentY <= 24) {
+        document.body.classList.remove("header-hidden");
+      } else if (currentY > lastScrollY + 6) {
+        document.body.classList.add("header-hidden");
+      } else if (currentY < lastScrollY - 6) {
+        document.body.classList.remove("header-hidden");
+      }
+      lastScrollY = currentY;
+    },
+    { passive: true }
+  );
+  document.body.classList.toggle("header-scrolled", window.scrollY > 24);
+}
+
+function openAdminModal(title, body) {
+  qs("#admin-modal-content").innerHTML = `
+    <header class="admin-modal-header">
+      <p class="eyebrow">Admin Mode</p>
+      <h2>${escapeHtml(title)}</h2>
+    </header>
+    ${body}
+  `;
+  qs("#admin-modal").classList.remove("hidden");
+}
+
+function closeAdminModal() {
+  qs("#admin-modal")?.classList.add("hidden");
+}
+
+function exhibitionFormHtml() {
+  const ex = state.exhibition;
+  return `
+    <form id="admin-exhibition-form" class="admin-form">
+      <div class="admin-form-row">
+        <div class="admin-field">
+          <label class="admin-field-label">Title (KO)</label>
+          <input class="admin-field-input" name="title_ko" value="${escapeHtml(ex.title_ko)}" placeholder="${state.lang === 'ko' ? '한국어 제목' : 'Korean title'}" required />
+        </div>
+        <div class="admin-field">
+          <label class="admin-field-label">Title (EN)</label>
+          <input class="admin-field-input" name="title_en" value="${escapeHtml(ex.title_en)}" placeholder="English title" required />
+        </div>
+      </div>
+      <div class="admin-form-row triple">
+        <div class="admin-field">
+          <label class="admin-field-label">Slug</label>
+          <input class="admin-field-input" name="slug" value="${escapeHtml(ex.slug)}" placeholder="my-exhibition" pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$" required />
+        </div>
+        <div class="admin-field">
+          <label class="admin-field-label">Status</label>
+          <select class="admin-field-input" name="status">
+            ${["ACTIVE", "ENDED", "HIDDEN"].map((s) => `<option value="${s}" ${ex.status === s ? "selected" : ""}>${s}</option>`).join("")}
+          </select>
+        </div>
+        <div class="admin-field">
+          <label class="admin-field-label">Show in Gallery</label>
+          <select class="admin-field-input" name="show_in_gallery">
+            <option value="true" ${ex.show_in_gallery ? "selected" : ""}>Yes</option>
+            <option value="false" ${!ex.show_in_gallery ? "selected" : ""}>No</option>
+          </select>
+        </div>
+      </div>
+      <div class="admin-form-row">
+        <div class="admin-field">
+          <label class="admin-field-label">Sort Order</label>
+          <input class="admin-field-input" name="sort_order" type="number" min="0" value="${escapeHtml(String(ex.sort_order))}" placeholder="${state.lang === 'ko' ? '자동' : 'Auto'}" required />
+        </div>
+      </div>
+      <div class="admin-form-row">
+        <div class="admin-field">
+          <label class="admin-field-label">Description (KO)</label>
+          <textarea class="admin-field-input" name="description_ko" rows="3" placeholder="${state.lang === 'ko' ? '한국어 설명' : 'Korean description'}">${escapeHtml(ex.description_ko || "")}</textarea>
+        </div>
+        <div class="admin-field">
+          <label class="admin-field-label">Description (EN)</label>
+          <textarea class="admin-field-input" name="description_en" rows="3" placeholder="English description">${escapeHtml(ex.description_en || "")}</textarea>
+        </div>
+      </div>
+      <div class="admin-form-actions">
+        <button type="submit" class="admin-btn-primary">${i18n().adminSave}</button>
+      </div>
+    </form>
+  `;
+}
+
+function uploadFormHtml() {
+  const ex = state.exhibition;
+  return `
+    <form id="admin-upload-form" class="admin-form">
+      <div class="admin-form-row">
+        <div class="admin-form-group">
+          <label>${state.lang === 'ko' ? '현재 전시' : 'Current Exhibition'}</label>
+          <input value="${escapeHtml(state.lang === 'en' ? ex.title_en : ex.title_ko)} (${statusLabel(ex.status)})" disabled />
+        </div>
+      </div>
+      <div class="admin-upload-drop" id="admin-upload-drop">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><polyline points="17 8 12 3 7 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <p>${i18n().uploadDrop}</p>
+        <span>${i18n().uploadSupport}</span>
+        <input id="admin-upload-input" name="files" type="file" accept="image/*" multiple required style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
+      </div>
+      <div id="admin-upload-preview" class="admin-upload-preview"></div>
+      <div id="admin-upload-progress-wrap" style="display:none;margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span style="font-size:12px;font-weight:600;color:var(--muted);">Uploading...</span>
+          <span id="admin-upload-progress-label" style="font-size:12px;font-weight:700;color:var(--ink);">0%</span>
+        </div>
+        <div style="height:4px;background:var(--surface-2);border-radius:100px;overflow:hidden;">
+          <div id="admin-upload-progress-bar" style="height:100%;width:0%;background:var(--ink);border-radius:100px;transition:width 0.2s ease;"></div>
+        </div>
+      </div>
+      <div class="admin-form-actions">
+        <button type="submit" class="admin-btn-primary">${i18n().adminUploadPhotos}</button>
+      </div>
+    </form>
+  `;
+}
+
+function openLoginModal() {
+  openAdminModal(
+    "Hidden Login",
+    `
+      <form id="admin-login-form" class="admin-form">
+        <label><span>Email</span><input name="email" type="email" required /></label>
+        <label><span>Password</span><input name="password" type="password" required /></label>
+        <button type="submit" class="button">Login</button>
+      </form>
+    `
+  );
+}
+
+async function refreshCurrentExhibition() {
+  await loadExhibition();
+}
+
+async function handleLogin(form) {
+  const formData = new FormData(form);
+  const result = await requestJson("/api/admin/auth/login", {
+    method: "POST",
+    body: JSON.stringify({
+      email: formData.get("email"),
+      password: formData.get("password"),
+    }),
+  });
+  state.adminToken = result.access_token;
+  localStorage.setItem(ADMIN_TOKEN_KEY, state.adminToken);
+  await verifyAdminSession();
+  await refreshCurrentExhibition();
+}
+
+async function handleEdit(form) {
+  const formData = new FormData(form);
+  const payload = Object.fromEntries(formData.entries());
+  payload.sort_order = Number(payload.sort_order || 0);
+  payload.show_in_gallery = payload.show_in_gallery === "true";
+  await requestJson(`/api/admin/exhibitions/${state.exhibition.id}`, {
+    method: "PATCH",
+    auth: true,
+    body: JSON.stringify(payload),
+  });
+  await refreshCurrentExhibition();
+}
+
+async function handleUpload(form) {
+  const files = form.querySelector('[name="files"]').files;
+  if (!files.length) { window.alert(i18n().errNoFile); return; }
+  const data = new FormData();
+  [...files].forEach((file) => data.append("files", file));
+
+  const progressWrap = document.getElementById("admin-upload-progress-wrap");
+  const progressBar = document.getElementById("admin-upload-progress-bar");
+  const progressLabel = document.getElementById("admin-upload-progress-label");
+  const submitBtn = form.querySelector('[type="submit"]');
+  if (progressWrap) progressWrap.style.display = "block";
+  if (submitBtn) submitBtn.disabled = true;
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/admin/exhibitions/${state.exhibition.id}/photos`);
+    xhr.setRequestHeader("Authorization", `Bearer ${state.adminToken}`);
+    xhr.upload.addEventListener("progress", (e) => {
+      if (!e.lengthComputable) return;
+      const pct = Math.round((e.loaded / e.total) * 100);
+      if (progressBar) progressBar.style.width = `${pct}%`;
+      if (progressLabel) progressLabel.textContent = `${pct}%`;
+    });
+    xhr.addEventListener("load", async () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (progressBar) progressBar.style.width = "100%";
+        if (progressLabel) progressLabel.textContent = i18n().uploadDone;
+        setTimeout(async () => {
+          closeAdminModal();
+          await refreshCurrentExhibition();
+          resolve();
+        }, 600);
+      } else {
+        try { reject(new Error(JSON.parse(xhr.responseText).detail || i18n().errUploadFail)); }
+        catch { reject(new Error(i18n().errUploadFail)); }
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
+    xhr.addEventListener("error", () => { reject(new Error(i18n().errNetwork)); if (submitBtn) submitBtn.disabled = false; });
+    xhr.send(data);
+  });
+}
+
+async function deletePhoto(photoId) {
+  if (!window.confirm(i18n().confirmDelPhoto)) return;
+  await requestJson(`/api/admin/photos/${photoId}`, {
+    method: "DELETE",
+    auth: true,
+  });
+  await refreshCurrentExhibition();
+}
+
+async function deleteExhibition() {
+  if (!window.confirm(i18n().confirmDelExh)) return;
+  await requestJson(`/api/admin/exhibitions/${state.exhibition.id}`, {
+    method: "DELETE",
+    auth: true,
+  });
+  window.location.href = "/exhibition.html";
+}
+
+function bindAdminActions() {
+  document.addEventListener("click", async (event) => {
+    const closeTarget = event.target.closest("[data-admin-close]");
+    if (closeTarget) {
+      closeAdminModal();
+      return;
+    }
+    try {
+      if (event.target.closest(".js-admin-edit-exhibition")) {
+        openAdminModal("Edit Exhibition", exhibitionFormHtml());
+      } else if (event.target.closest(".js-admin-upload")) {
+        openAdminModal("Upload Photos", uploadFormHtml());
+        // File preview on selection
+        const input = document.getElementById("admin-upload-input");
+        const preview = document.getElementById("admin-upload-preview");
+        if (input && preview) {
+          input.addEventListener("change", () => {
+            preview.innerHTML = "";
+            [...input.files].forEach((file) => {
+              const url = URL.createObjectURL(file);
+              const img = document.createElement("img");
+              img.src = url;
+              img.alt = file.name;
+              preview.appendChild(img);
+            });
+          });
+        }
+      } else if (event.target.closest(".js-admin-delete-exhibition")) {
+        await deleteExhibition();
+      } else if (event.target.closest(".js-admin-delete-photo")) {
+        await deletePhoto(Number(event.target.closest(".js-admin-delete-photo").dataset.photoId));
+      }
+    } catch (error) {
+      window.alert(error.message);
+    }
+  });
+
+  document.addEventListener("submit", async (event) => {
+    try {
+      if (event.target.matches("#admin-login-form")) {
+        event.preventDefault();
+        await handleLogin(event.target);
+      }
+      if (event.target.matches("#admin-exhibition-form")) {
+        event.preventDefault();
+        await handleEdit(event.target);
+      }
+      if (event.target.matches("#admin-upload-form")) {
+        event.preventDefault();
+        try {
+          await handleUpload(event.target);
+        } catch (uploadError) {
+          window.alert(uploadError.message);
+        }
+      }
+    } catch (error) {
+      window.alert(error.message);
+    }
+  });
+}
+
+async function fetchHiddenExhibitionForAdmin() {
+  if (!state.adminIdentity) return null;
+  const exhibitions = await requestJson("/api/admin/exhibitions", { auth: true }).catch(() => []);
+  return exhibitions.find((item) => item.slug === slug) || null;
+}
+
+const masonryObserver = new ResizeObserver((entries) => {
+  for (const entry of entries) {
+    const card = entry.target.closest('.photo-item');
+    if (card) setMasonrySpan(card);
+  }
+});
+
+const revealObserver = new IntersectionObserver((entries, observer) => {
+  entries.forEach((entry) => {
+    if (entry.isIntersecting) {
+      entry.target.classList.add("revealed");
+      observer.unobserve(entry.target);
+    }
+  });
+}, { threshold: 0.05, rootMargin: "0px 0px -20px 0px" });
+
+function setMasonrySpan(card) {
+  const grid = card.closest("#feed-grid");
+  if (!grid) return;
+  const rowHeight = 1;
+  const gapStr = window.getComputedStyle(grid).columnGap;
+  const gap = gapStr === 'normal' ? 0 : (parseInt(gapStr, 10) || 16);
+  
+  card.style.gridRowEnd = 'auto';
+  const h = card.getBoundingClientRect().height;
+  const mbStr = window.getComputedStyle(card).marginBottom;
+  const mb = parseInt(mbStr, 10) || 0;
+  
+  const span = Math.ceil((h + mb + gap) / rowHeight);
+  card.style.gridRowEnd = `span ${span}`;
+}
+
+async function loadExhibition() {
+  let exhibition = await requestJson(`/api/public/exhibitions/${slug}`).catch(() => null);
+  if (!exhibition) {
+    exhibition = await fetchHiddenExhibitionForAdmin();
+  }
+  if (!exhibition) {
+    qs("#visitor-app").innerHTML = `<p>${i18n().notFound}</p>`;
+    return;
+  }
+  state.exhibition = exhibition;
+  qs("#visitor-app").innerHTML = exhibitionHtml(exhibition);
+  applyPreferences();
+  bindPageActions();
+  setupHamburger();
+  setupRevealHeader();
+  
+  // Fade in masonry photos and observe for grid spans
+  qs("#visitor-app").querySelectorAll("#feed-grid .photo-item").forEach((card) => {
+    const img = card.querySelector("img");
+    if (!img) return;
+    img.addEventListener("load", () => {
+      img.classList.add("loaded");
+      setMasonrySpan(card);
+    }, { once: true });
+    masonryObserver.observe(img);
+    revealObserver.observe(card);
+  });
+}
+
+async function init() {
+  state.lang = localStorage.getItem("c2gno.lang") || "ko";
+  applyPreferences();
+  bindAdminActions();
+  await verifyAdminSession();
+  applyPreferences();
+  bootAnalytics();
+  await loadExhibition();
+}
+
+init();
+
+function setupHamburger() {
+  const btn = qs("#hamburger");
+  const nav = qs("#site-nav");
+  if (!btn || !nav) return;
+
+  function openMenu() {
+    document.body.classList.add("nav-open");
+    btn.setAttribute("aria-expanded", "true");
+    btn.setAttribute("aria-label", i18n().closeMenu);
+  }
+  function closeMenu() {
+    document.body.classList.remove("nav-open");
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-label", i18n().openMenu);
+  }
+  function toggleMenu() {
+    if (document.body.classList.contains("nav-open")) closeMenu();
+    else openMenu();
+  }
+
+  btn.addEventListener("click", toggleMenu);
+
+  nav.querySelectorAll("a").forEach((link) => {
+    link.addEventListener("click", closeMenu);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.body.classList.contains("nav-open")) closeMenu();
+  });
+
+  document.addEventListener("click", (e) => {
+    if (
+      document.body.classList.contains("nav-open") &&
+      !e.target.closest("#site-nav") &&
+      !e.target.closest("#hamburger")
+    ) {
+      closeMenu();
+    }
+  });
+}

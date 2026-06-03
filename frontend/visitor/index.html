@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>CiGNo's Portfolio</title>
+  <meta name="description" content="그가 담은 순간들을 기록하다" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="c2gno" />
+  <meta property="og:description" content="그가 담은 순간들을 기록하다" />
+  <meta property="og:image" content="opengraph.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="opengraph.jpg" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme-init", t); document.documentElement.style.background = t === "dark" ? "#0d0d0d" : "#f8f8f6"; document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-XXXXXXXXXX');
+  </script>
+</head>
+
+<body data-page="home">
+  <!-- Intro overlay -->
+  <div class="intro-overlay" id="intro-overlay" aria-hidden="true">
+    <div class="intro-typography">
+      Capture Moments,<br>Treasure Memories
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="site-header">
+    <a class="site-mark" href="./index.html" aria-label="c2gno home">
+      <img class="logo logo-light" src="logo_black.png" alt="c2gno" />
+      <img class="logo logo-dark" src="logo_white.png" alt="c2gno" />
+    </a>
+    <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false">
+      <span class="hamburger-bar"></span>
+      <span class="hamburger-bar"></span>
+      <span class="hamburger-bar"></span>
+    </button>
+    <nav class="site-nav" id="site-nav">
+      <a href="./gallery.html">Gallery</a>
+      <a href="./exhibition.html">Exhibition</a>
+      <a href="./about.html">About</a>
+    </nav>
+  </header>
+
+  <!-- Main -->
+  <main>
+    <!-- Hero -->
+    <section class="home-hero shell">
+      <div class="hero-spacer"></div>
+      <div class="hero-copy">
+        <p class="eyebrow" id="home-eyebrow">
+          <span lang="ko">Online Photography Exhibition</span>
+          <span lang="en">Online Photography Exhibition</span>
+        </p>
+        <h1 id="hero-title">
+          <span lang="ko">Capture Moments, Treasure Memories</span>
+          <span lang="en">Capture Moments, Treasure Memories</span>
+        </h1>
+        <p id="hero-body">
+          <span lang="ko">기억력이 좋지 못해, 기록합니다.</span>
+          <span lang="en">I have a bad memory, so I record things.</span>
+        </p>
+
+      </div>
+    </section>
+
+    <!-- Carousel preview -->
+    <section class="shell carousel-shell">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow" id="home-preview-eyebrow">
+            <span lang="ko">Preview</span>
+            <span lang="en">Preview</span>
+          </p>
+        </div>
+      </div>
+      <div class="carousel-frame">
+        <div id="carousel-track" class="carousel-track"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="shell footer-inner">© 2026 CIGNO. ALL RIGHTS RESERVED.</div>
+  </footer>
+
+  <!-- Bottom controls -->
+  <div class="bottom-controls" aria-label="Display controls">
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle theme" title="Toggle theme">
+      <span class="theme-toggle-track">
+        <span class="theme-toggle-thumb">
+          <span class="theme-icon theme-icon-sun">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round">
+              <circle cx="12" cy="12" r="4" />
+              <line x1="12" y1="2" x2="12" y2="5" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+              <line x1="2" y1="12" x2="5" y2="12" />
+              <line x1="19" y1="12" x2="22" y2="12" />
+              <line x1="4.22" y1="4.22" x2="6.34" y2="6.34" />
+              <line x1="17.66" y1="17.66" x2="19.78" y2="19.78" />
+              <line x1="19.78" y1="4.22" x2="17.66" y2="6.34" />
+              <line x1="6.34" y1="17.66" x2="4.22" y2="19.78" />
+            </svg>
+          </span>
+          <span class="theme-icon theme-icon-moon">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          </span>
+        </span>
+      </span>
+    </button>
+    <button class="toggle" id="lang-toggle" type="button">KO / EN</button>
+  </div>
+
+  <!-- Lightbox -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <!-- Close button with SVG icon -->
+    <button class="close-lightbox" id="close-lightbox" type="button" aria-label="닫기">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M1 1L17 17M17 1L1 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+      </svg>
+    </button>
+    <!-- Prev/Next navigation -->
+    <button class="lightbox-nav lightbox-nav-prev" id="lightbox-prev" type="button" aria-label="이전">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M13 3L6 10L13 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+          stroke-linejoin="round" />
+      </svg>
+    </button>
+    <button class="lightbox-nav lightbox-nav-next" id="lightbox-next" type="button" aria-label="다음">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M7 3L14 10L7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+          stroke-linejoin="round" />
+      </svg>
+    </button>
+    <img id="lightbox-image" alt="" />
+    <div id="lightbox-meta"></div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+
+</html>

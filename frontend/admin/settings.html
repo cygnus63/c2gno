@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Settings | c2gno Admin</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      (function() {
+        var theme = localStorage.getItem('c2gno.theme') || 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+      })();
+    </script>
+  </head>
+  <body>
+    <main class="admin-shell">
+
+      <!-- Top bar -->
+      <div class="admin-topbar">
+        <div class="admin-brand">
+          <div class="admin-brand-icon">c</div>
+          <div class="admin-brand-text">
+            <strong>c2gno Admin</strong>
+            <span>시스템 설정</span>
+          </div>
+        </div>
+        <div class="admin-topbar-actions">
+          <button id="theme-toggle" class="btn-icon" title="테마 변경" aria-label="테마 변경">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <a href="dashboard.html" class="btn btn-ghost btn-sm" title="대시보드로 돌아가기">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="9 22 9 12 15 12 15 22" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            대시보드
+          </a>
+          <button id="logout-button" class="btn btn-ghost btn-sm">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            로그아웃
+          </button>
+        </div>
+      </div>
+
+      <!-- Main panel -->
+      <div class="panel" id="settings-panel">
+
+        <div class="admin-tabs">
+          <button class="admin-tab active" data-tab="bot-settings">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 14a4 4 0 1 1 4-4 4 4 0 0 1-4 4z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            텔레그램 봇 설정
+          </button>
+          <button class="admin-tab" data-tab="backups">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 21l-5-5-5 5M12 16v-12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            백업 및 복구
+          </button>
+        </div>
+
+        <!-- Tab: Bot Settings -->
+        <div class="admin-tab-panel active" id="tab-bot-settings">
+          <div class="section-header" style="flex-direction:row; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px;">
+            <div>
+              <h2>텔레그램 알림 설정</h2>
+              <p>웹사이트 모니터링 알림을 받을 텔레그램 봇을 설정합니다.</p>
+            </div>
+            <button id="btn-test-telegram" class="btn btn-secondary">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              테스트 알림 보내기
+            </button>
+          </div>
+          
+          <form id="bot-settings-form" class="grid-form" style="width: 100%; margin-top: 20px; align-items: start;">
+            <div style="padding: 16px; background: var(--bg-box); border: 1px solid var(--border); border-radius: 8px;">
+              <h3 style="margin-top:0; margin-bottom:16px; font-size:14px;">알림 항목</h3>
+              
+              <label class="toggle-row" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+                <span>사이트 방문자 발생 시 알림</span>
+                <select name="system.alert_visitor" style="width:100px;">
+                  <option value="true">ON</option>
+                  <option value="false">OFF</option>
+                </select>
+              </label>
+
+              <label class="toggle-row" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+                <span>관리자 로그인 시 알림</span>
+                <select name="system.alert_login" style="width:100px;">
+                  <option value="true">ON</option>
+                  <option value="false">OFF</option>
+                </select>
+              </label>
+
+              <label class="toggle-row" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+                <span>보안 위협/스캐닝 공격 알림</span>
+                <select name="system.alert_attack" style="width:100px;">
+                  <option value="true">ON</option>
+                  <option value="false">OFF</option>
+                </select>
+              </label>
+
+              <label class="toggle-row" style="display:flex; align-items:center; justify-content:space-between;">
+                <span>주간 트래픽 보고서</span>
+                <select name="system.alert_weekly" style="width:100px;">
+                  <option value="true">ON</option>
+                  <option value="false">OFF</option>
+                </select>
+              </label>
+            </div>
+
+            <div style="padding: 16px; background: var(--bg-box); border: 1px solid var(--border); border-radius: 8px;">
+              <h3 style="margin-top:0; margin-bottom:16px; font-size:14px;">주간 보고서 발송 시간 설정</h3>
+              <div style="display: flex; gap: 12px;">
+                <label style="flex:1;">
+                  요일
+                  <select name="system.weekly_report_day">
+                    <option value="mon">월요일</option>
+                    <option value="tue">화요일</option>
+                    <option value="wed">수요일</option>
+                    <option value="thu">목요일</option>
+                    <option value="fri">금요일</option>
+                    <option value="sat">토요일</option>
+                    <option value="sun">일요일</option>
+                  </select>
+                </label>
+                <label style="flex:1;">
+                  시간
+                  <select name="system.weekly_report_hour">
+                    <option value="0">00:00</option>
+                    <option value="6">06:00</option>
+                    <option value="9">09:00</option>
+                    <option value="12">12:00</option>
+                    <option value="18">18:00</option>
+                    <option value="21">21:00</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div class="wide">
+              <button type="submit" class="btn btn-primary" style="width: 100%;">저장 및 설정 적용</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Tab: Backups -->
+        <div class="admin-tab-panel" id="tab-backups">
+          <div class="section-header" style="flex-direction:row; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px;">
+            <div>
+              <h2>백업 및 복구</h2>
+              <p>데이터베이스와 업로드된 미디어 파일을 안전하게 백업하거나 이전 상태로 복구할 수 있습니다.</p>
+            </div>
+            <button id="btn-create-backup" class="btn btn-primary">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 21l-5-5-5 5M12 16v-12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              새 백업 만들기
+            </button>
+          </div>
+          
+          <form id="auto-backup-form" style="width: 100%; margin-top: 20px;">
+            <div style="padding: 16px; background: var(--bg-box); border: 1px solid var(--border); border-radius: 8px;">
+              <h3 style="margin-top:0; margin-bottom:16px; font-size:14px;">자동 백업 설정</h3>
+              <label class="toggle-row" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+                <span>자동 백업 사용</span>
+                <select name="system.auto_backup" style="width:100px;">
+                  <option value="true">ON</option>
+                  <option value="false">OFF</option>
+                </select>
+              </label>
+              
+              <div style="display: flex; gap: 12px; margin-top: 16px;">
+                <label style="flex:1;">
+                  요일
+                  <select name="system.auto_backup_day">
+                    <option value="mon">월요일</option>
+                    <option value="tue">화요일</option>
+                    <option value="wed">수요일</option>
+                    <option value="thu">목요일</option>
+                    <option value="fri">금요일</option>
+                    <option value="sat">토요일</option>
+                    <option value="sun">일요일</option>
+                  </select>
+                </label>
+                <label style="flex:1;">
+                  시간
+                  <select name="system.auto_backup_hour">
+                    <option value="0">00:00</option>
+                    <option value="3">03:00</option>
+                    <option value="6">06:00</option>
+                    <option value="9">09:00</option>
+                    <option value="12">12:00</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div class="wide">
+              <button type="submit" class="btn btn-secondary" style="width: 100%;">자동 백업 설정 저장</button>
+            </div>
+          </form>
+          <div class="admin-toolbar" style="margin-top:20px;">
+             <p style="color:var(--text-secondary); font-size:13px; margin:0;">
+                <strong style="color:var(--danger)">주의:</strong> 복구를 진행하면 현재의 데이터베이스와 모든 미디어 파일이 백업 시점으로 완전히 덮어쓰기 되며, 이후 업로드된 파일들은 복구할 수 없습니다.
+             </p>
+          </div>
+          <div style="background:var(--bg-box); border:1px solid var(--border); border-radius:8px; overflow:hidden;">
+            <div style="overflow-x:auto;">
+              <table class="admin-table" style="width:100%; border-collapse:collapse; text-align:left; min-width: 600px;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border); background:var(--bg-body);">
+                    <th style="padding:12px 16px; font-weight:500; color:var(--text-secondary);">파일명</th>
+                    <th style="padding:12px 16px; font-weight:500; color:var(--text-secondary);">크기</th>
+                    <th style="padding:12px 16px; font-weight:500; color:var(--text-secondary);">생성 일시</th>
+                    <th style="padding:12px 16px; font-weight:500; color:var(--text-secondary); text-align:right;">작업</th>
+                  </tr>
+                </thead>
+                <tbody id="backup-list">
+                  <!-- Backup rows will be inserted here -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </main>
+
+    <script type="module" src="settings.js"></script>
+  </body>
+</html>

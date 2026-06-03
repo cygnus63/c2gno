@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>c2gno Admin Dashboard (Mock)</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function() {
+      var theme = localStorage.getItem('c2gno.theme') || 'light';
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+</head>
+<body>
+  <main class="admin-shell">
+    <section class="panel" id="dashboard-panel">
+      <div class="dashboard-header">
+        <div>
+          <h1>Exhibitions</h1>
+          <p>전시를 만들고 사진을 업로드합니다.</p>
+        </div>
+        <button class="ghost">로그아웃</button>
+      </div>
+
+      <div class="stack">
+        <div class="section-title">
+          <h2>새 전시 만들기</h2>
+        </div>
+        <form class="grid-form">
+          <label>한국어 제목<input type="text" placeholder="Spain Notes" /></label>
+          <label>영어 제목<input type="text" placeholder="Spain Notes" /></label>
+          <label>Slug<input type="text" placeholder="spain-notes" /></label>
+          <label>정렬 순서<input type="number" value="1" /></label>
+          <label>상태
+            <select>
+              <option>HIDDEN</option>
+              <option>ACTIVE</option>
+              <option>ENDED</option>
+            </select>
+          </label>
+          <label class="wide">한국어 설명<textarea placeholder="전시 설명 (KO)"></textarea></label>
+          <label class="wide">영어 설명<textarea placeholder="Exhibition description (EN)"></textarea></label>
+          <button type="submit" class="wide">전시 생성</button>
+        </form>
+        <p class="status"></p>
+      </div>
+
+      <div class="stack">
+        <div class="section-title">
+          <h2>전시 목록</h2>
+          <button class="ghost">새로고침</button>
+        </div>
+        <div class="exhibition-list">
+          <article class="exhibition-card">
+            <header>
+              <div>
+                <h3>Spain Notes <small>/spain-notes</small></h3>
+                <p>골목과 오후의 그림자를 모은 여행 전시</p>
+              </div>
+              <div class="chip-row">
+                <button class="chip">HIDDEN</button>
+                <button class="chip">ACTIVE</button>
+                <button class="chip">ENDED ✓</button>
+              </div>
+            </header>
+            <div class="upload-controls">
+              <label class="dropzone">
+                <span>Drag &amp; Drop 또는 클릭 업로드</span>
+                <input type="file" hidden multiple />
+              </label>
+            </div>
+            <div class="photo-grid">
+              <article class="photo-card">
+                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 120'%3E%3Crect fill='%23ccc' width='160' height='120'/%3E%3Ctext x='50%25' y='50%25' fill='%23666' font-size='12' text-anchor='middle' dominant-baseline='middle'%3ESpain Alley%3C/text%3E%3C/svg%3E" alt="Spain Alley" />
+                <strong>spain_alley.jpg</strong>
+                <span>READY</span>
+              </article>
+              <article class="photo-card">
+                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 120'%3E%3Crect fill='%23ccc' width='160' height='120'/%3E%3Ctext x='50%25' y='50%25' fill='%23666' font-size='12' text-anchor='middle' dominant-baseline='middle'%3EQuiet Rain%3C/text%3E%3C/svg%3E" alt="Quiet Rain" />
+                <strong>quiet_rain.jpg</strong>
+                <span>READY</span>
+              </article>
+            </div>
+          </article>
+
+          <article class="exhibition-card">
+            <header>
+              <div>
+                <h3>Seoul After Dark <small>/seoul-after-dark</small></h3>
+                <p>도시의 푸른 밤과 인공 조명을 기록한 전시</p>
+              </div>
+              <div class="chip-row">
+                <button class="chip">HIDDEN</button>
+                <button class="chip">ACTIVE ✓</button>
+                <button class="chip">ENDED</button>
+              </div>
+            </header>
+            <div class="upload-controls">
+              <label class="dropzone">
+                <span>Drag &amp; Drop 또는 클릭 업로드</span>
+                <input type="file" hidden multiple />
+              </label>
+            </div>
+            <div class="photo-grid">
+              <p>아직 업로드된 사진이 없습니다.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
