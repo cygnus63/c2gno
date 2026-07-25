@@ -105,6 +105,33 @@
                 <option value="false">No</option>
               </select>
             </label>
+            <label>
+              국가 코드
+              <select name="country_id" id="country-select">
+                <option value="">-- 국가 선택 --</option>
+              </select>
+            </label>
+            <label>
+              도시 한글명 (선택)
+              <input type="text" name="city_ko" placeholder="예: 서울 (드롭다운 선택 시 영어로 자동입력됨)" />
+            </label>
+            <label>
+              도시 선택 (City)
+              <select name="city_en" id="city-select">
+                <option value="">국가를 먼저 선택하세요</option>
+              </select>
+            </label>
+            <label>
+              위도 (Latitude)
+              <input type="number" step="any" name="latitude" placeholder="37.5665" />
+            </label>
+            <label>
+              경도 (Longitude)
+              <input type="number" step="any" name="longitude" placeholder="126.9780" />
+            </label>
+            <div style="grid-column: 1 / -1; font-size: 0.85rem; color: var(--ink-3); margin-top: -10px; margin-bottom: 10px;">
+              * 위치 정보를 입력하면 지도에 핀포인트가 표시됩니다. 정확한 핀포인트를 원치 않으면 위도/경도를 비워두세요 (도시 중심점으로 표시됨).
+            </div>
             <label class="wide">
               한글 설명
               <textarea name="description_ko" placeholder="전시에 대한 설명을 입력하세요."></textarea>

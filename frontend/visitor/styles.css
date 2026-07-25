@@ -9,14 +9,14 @@
 
 /* ── Tokens ─────────────────────────────────────────────── */
 :root {
-  --bg:        #faf9f6;
-  --surface-2: #f2f0ec;
-  --surface-3: #eae7e1;
-  --ink:       #111111;
-  --ink-2:     #444444;
-  --muted:     #999999;
-  --line:      rgba(0, 0, 0, 0.05);
-  --accent-fg: #ffffff;
+  --bg:        light-dark(#faf9f6, #0a0a0c);
+  --surface-2: light-dark(#f2f0ec, #161618);
+  --surface-3: light-dark(#eae7e1, #1c1c1f);
+  --ink:       light-dark(#111111, #f2f2f2);
+  --ink-2:     light-dark(#444444, #bbbbbb);
+  --muted:     light-dark(#999999, #666666);
+  --line:      light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.06));
+  --accent-fg: light-dark(#ffffff, #0a0a0c);
   --transition: 0.4s cubic-bezier(0.25, 1, 0.5, 1);
 
   /* Spacing scale */
@@ -46,15 +46,11 @@
   animation: shimmer 2s infinite linear !important;
 }
 
+html[data-theme="light"] {
+  color-scheme: light;
+}
 html[data-theme="dark"] {
-  --bg:        #0a0a0c;
-  --surface-2: #161618;
-  --surface-3: #1c1c1f;
-  --ink:       #f2f2f2;
-  --ink-2:     #bbbbbb;
-  --muted:     #666666;
-  --line:      rgba(255, 255, 255, 0.06);
-  --accent-fg: #0a0a0c;
+  color-scheme: dark;
 }
 
 /* ── FOUC Prevention: apply dark bg immediately before CSS parses ── */
@@ -70,7 +66,6 @@ html[data-theme="dark"] {
 .no-transition *::before,
 .no-transition *::after {
   transition: none !important;
-  animation: none !important;
 }
 
 /* ── Reset ───────────────────────────────────────────────── */
@@ -96,6 +91,10 @@ body {
   -webkit-font-smoothing: antialiased;
   transition: background var(--transition), color var(--transition);
   touch-action: manipulation;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
 }
 
 body.nav-open {
@@ -390,6 +389,18 @@ body[data-slug] .section-heading {
   line-height: 1.75;
 }
 
+.exhibition-page-location {
+  font-size: 1rem;
+  color: var(--muted);
+  opacity: 0.9;
+  margin-top: 8px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
 /* ── Exhibition Fullscreen Hero ──────────────────────────── */
 .exhibition-hero {
   position: relative;
@@ -463,6 +474,11 @@ body[data-slug] .section-heading {
   max-width: 520px;
   font-size: 16px;
   line-height: 1.75;
+  text-shadow: 0 2px 12px rgba(0,0,0,0.4);
+}
+
+.exhibition-hero-content .exhibition-page-location {
+  color: rgba(255, 255, 255, 0.9);
   text-shadow: 0 2px 12px rgba(0,0,0,0.4);
 }
 
@@ -610,6 +626,28 @@ body[data-page="exhibition"] .exhibition-hero-content .admin-inline-actions .tog
 #feed-grid .photo-item:hover .photo-title {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* ── Scroll-driven Animations (Progressive Enhancement) ── */
+@supports (animation-timeline: view()) {
+  #feed-grid .photo-item,
+  #exhibition-grid .exhibition-card,
+  #exhibition-grid-archive .exhibition-card {
+    animation: reveal-up linear both;
+    animation-timeline: view();
+    animation-range: entry 5% cover 15%;
+  }
+
+  @keyframes reveal-up {
+    from {
+      opacity: 0;
+      transform: translateY(40px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
 }
 
 #feed-sentinel {
@@ -775,11 +813,17 @@ body[data-page="exhibition"] .exhibition-hero-content .admin-inline-actions .tog
   letter-spacing: -0.02em;
 }
 
-#exhibition-grid {
+#exhibition-grid,
+#exhibition-grid-archive {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 24px;
-  margin-bottom: var(--sp-xl);
+  margin-bottom: 16px;
+}
+
+#exhibition-grid {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 32px;
 }
 
 .exhibition-card {
@@ -1700,7 +1744,7 @@ html[data-theme="dark"] .theme-icon-moon { opacity: 1; }
   .shell { width: calc(100% - 96px); }
   .site-header { padding: 0 32px; }
   #feed-grid { grid-template-columns: repeat(3, 1fr); max-width: 900px; margin-left: auto; margin-right: auto; }
-  #exhibition-grid { grid-template-columns: repeat(2, 1fr); }
+  #exhibition-grid, #exhibition-grid-archive { grid-template-columns: repeat(2, 1fr); }
 }
 
 /* ── Mobile (≤ 768px) ────────────────────────────────────── */
@@ -1723,7 +1767,7 @@ html[data-theme="dark"] .theme-icon-moon { opacity: 1; }
   }
   .masonry { columns: 2; column-gap: 6px; }
   /* Exhibition list: 1 column on mobile */
-  #exhibition-grid { grid-template-columns: 1fr; gap: 24px; } hero: compact on mobile so preview is visible without scrolling */
+  #exhibition-grid, #exhibition-grid-archive { grid-template-columns: 1fr; gap: 24px; } /* hero: compact on mobile so preview is visible without scrolling */
   .home-hero {
     grid-template-columns: 1fr;
     gap: 0;
@@ -2079,28 +2123,42 @@ html[data-theme="dark"] body.header-scrolled .site-header {
   * { scrollbar-width: none; }
 }
 
+/* Enable Cross-Document View Transitions (MPA) in supported browsers (Chrome 126+) */
+@view-transition {
+  navigation: auto;
+}
+
 /* ── Page Transition Fade ─────────────────────────────────
    탭 전환 시 fade-out → fade-in 부드러운 효과             */
-main, .site-footer {
-  animation: pageEnter 0.4s ease both;
-}
-
-@keyframes pageEnter {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-body.page-leaving main,
-body.page-leaving .site-footer {
-  opacity: 0;
-  transition: opacity 0.4s ease;
-  pointer-events: none;
+@supports not (view-transition-name: none) {
+  main, .site-footer, .site-header, .bottom-controls {
+    animation: pageEnter 0.4s ease both;
+  }
+  
+  @keyframes pageEnter {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+  
+  body.page-leaving main,
+  body.page-leaving .site-footer,
+  body.page-leaving .site-header,
+  body.page-leaving .bottom-controls {
+    animation: pageLeave 0.4s ease forwards;
+    pointer-events: none;
+  }
+  
+  @keyframes pageLeave {
+    from { opacity: 1; }
+    to   { opacity: 0; }
+  }
 }
 
 /* Language Toggles */
 html[lang="ko"] [lang="en"] { display: none !important; }
 html[lang="en"] [lang="ko"] { display: none !important; }
 
+/* ── Mobile Lightbox Nav ───────────────────────────────── */
 /* ── Mobile Lightbox Nav ───────────────────────────────── */
 @media (max-width: 768px) {
   .lightbox-nav {
@@ -2114,4 +2172,523 @@ html[lang="en"] [lang="ko"] { display: none !important; }
   .lightbox-nav-next {
     right: calc(50% - 85px) !important;
   }
+}
+
+/* ============================================================
+   c2gno — Interactive World Map Monochrome Styles
+   ============================================================ */
+
+.map-main {
+  padding-top: var(--sp-md);
+  padding-bottom: var(--sp-2xl);
+}
+
+.map-subtitle {
+  font-size: 0.95rem;
+  color: var(--ink-2);
+  margin-top: 6px;
+  letter-spacing: -0.01em;
+}
+
+.map-section {
+}
+
+.map-wrapper {
+  position: relative;
+  width: 100%;
+}
+
+/* Map Controls */
+.map-controls {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 15;
+}
+
+.map-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: var(--transition);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+.map-btn:hover {
+  background: var(--ink);
+  color: var(--bg);
+  transform: translateY(-2px);
+}
+
+/* Continents Filter Bar */
+.continents-bar {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  z-index: 15;
+  max-width: calc(100% - 80px);
+}
+
+.continent-chip {
+  padding: 6px 14px;
+  border-radius: 30px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: var(--transition);
+  backdrop-filter: blur(8px);
+}
+
+.continent-chip:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.continent-chip.active {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+  font-weight: 600;
+}
+
+/* Map Viewport & Canvas */
+.map-main.shell {
+  max-width: 1600px;
+}
+
+.map-viewport {
+  width: 100%;
+  height: clamp(600px, 75vh, 900px);
+  position: relative;
+  cursor: grab;
+  user-select: none;
+  overflow: hidden;
+}
+
+.map-viewport:active {
+  cursor: grabbing;
+}
+
+.map-stage {
+  width: 100%;
+  height: 100%;
+}
+
+#world-map-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Country & Continent Paths - Light Mode Defaults */
+.continent-group {
+  cursor: pointer;
+}
+
+.country-path,
+.continent-path {
+  fill: #c9c7c0;
+  stroke: var(--bg);
+  stroke-width: 0.8px;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition: fill 0.25s ease, stroke 0.25s ease, opacity 0.25s ease;
+  vector-effect: non-scaling-stroke;
+}
+
+.country-path:hover,
+.continent-path:hover {
+  fill: #a5a299;
+  stroke: var(--ink);
+  stroke-width: 1.2px;
+}
+
+.country-path.country-selected {
+  fill: #666360;
+  stroke: var(--bg);
+  stroke-width: 1.0px;
+}
+
+html[data-theme="dark"] .country-path.country-selected {
+  fill: #444455;
+  stroke: #aaaacc;
+  stroke-width: 1.2px;
+}
+
+.country-path.country-dimmed {
+  fill: #ebe9e5;
+  opacity: 0.30;
+  pointer-events: none;
+}
+
+html[data-theme="dark"] .country-path.country-dimmed {
+  opacity: 0.25;
+}
+
+.country-path.country-selected:hover {
+  stroke: var(--bg);
+  stroke-width: 1.0px;
+}
+html[data-theme="dark"] .country-path.country-selected:hover {
+  stroke: #aaaacc;
+  stroke-width: 1.2px;
+}
+
+/* Hide country background when regions are displayed */
+.country-path.country-hidden {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.country-path.country-dimmed:hover {
+  stroke: var(--bg);
+  stroke-width: 0.8px;
+}
+html[data-theme="dark"] .country-path.country-dimmed:hover {
+  stroke: var(--bg);
+  stroke-width: 0.8px;
+}
+
+/* Fog overlay behind zoomed country */
+.map-fog-overlay {
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+
+/* Region Paths (Admin 1 Boundaries) */
+.region-path {
+  fill: #c9c7c0;
+  stroke: var(--bg);
+  stroke-width: 0.5px;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition: fill 0.25s ease, stroke 0.25s ease;
+  vector-effect: non-scaling-stroke;
+}
+
+.region-path:hover {
+  fill: #a5a299;
+  stroke: var(--ink);
+  stroke-width: 0.8px;
+}
+
+html[data-theme="dark"] .region-path {
+  fill: #444452;
+  stroke: var(--bg);
+  stroke-width: 0.5px;
+}
+
+html[data-theme="dark"] .region-path:hover {
+  fill: #40404c;
+  stroke: #f8f8f6;
+  stroke-width: 0.8px;
+}
+
+.continent-group.dimmed .continent-path,
+.country-path.dimmed {
+  fill: #ebe9e5;
+  opacity: 0.45;
+}
+
+/* Country & Continent Paths - Dark Mode Theme Overrides */
+html[data-theme="dark"] .country-path,
+html[data-theme="dark"] .continent-path {
+  fill: #444452;
+  stroke: var(--bg);
+  stroke-width: 0.8px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+html[data-theme="dark"] .country-path:hover,
+html[data-theme="dark"] .continent-path:hover {
+  fill: #40404c;
+  stroke: #f8f8f6;
+  stroke-width: 1.2px;
+}
+
+html[data-theme="dark"] .continent-group.dimmed .continent-path,
+html[data-theme="dark"] .country-path.dimmed {
+  fill: #121216;
+  opacity: 0.35;
+}
+
+/* Continent Labels */
+.continent-label {
+  font-family: Pretendard, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+  fill: var(--ink-2);
+  transition: fill 0.3s ease, opacity 0.3s ease;
+  opacity: 0.85;
+}
+
+.continent-group:hover .continent-label,
+.continent-group.active .continent-label {
+  fill: var(--accent-fg);
+  opacity: 1;
+}
+
+/* Tooltip */
+.map-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 40;
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 0.2s ease;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  padding: 12px 16px;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15), 0 2px 8px rgba(0, 0, 0, 0.05);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Extend the hover area so the mouse doesn't fall into a gap between pin and tooltip */
+.map-tooltip::after {
+  content: "";
+  position: absolute;
+  top: -20px;
+  left: -20px;
+  right: -20px;
+  bottom: -20px;
+  z-index: -1;
+}
+
+.map-tooltip.visible {
+  opacity: 1;
+}
+
+.map-tooltip.interactive {
+  pointer-events: auto;
+}
+
+.tooltip-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  opacity: 0.65;
+  margin-bottom: 2px;
+}
+
+.tooltip-title {
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  letter-spacing: -0.01em;
+}
+
+.tooltip-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+
+.tooltip-location {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.tooltip-location-icon {
+  flex: 0 0 auto;
+}
+
+.tooltip-ex-list {
+  max-height: 380px;
+  overflow-y: auto;
+  padding-right: 4px;
+  margin-right: -4px;
+  width: 200px;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tooltip-ex-list::-webkit-scrollbar {
+  width: 4px;
+}
+.tooltip-ex-list::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 4px;
+}
+
+.tooltip-ex-link {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--ink);
+  padding: 10px;
+  border-radius: 8px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  background: rgba(0, 0, 0, 0.02);
+  border: 1px solid var(--line);
+}
+html[data-theme="dark"] .tooltip-ex-link {
+  background: rgba(255, 255, 255, 0.02);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.tooltip-ex-link:hover {
+  background: rgba(0, 0, 0, 0.06);
+  border-color: rgba(0, 0, 0, 0.15);
+}
+html[data-theme="dark"] .tooltip-ex-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.tooltip-ex-img {
+  width: 100%;
+  height: 110px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--line);
+  flex-shrink: 0;
+}
+.tooltip-ex-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tooltip-empty-image {
+  margin: 8px;
+  opacity: 0.5;
+}
+.tooltip-ex-link span {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* Mobile Responsiveness for Map */
+@media (max-width: 768px) {
+  .map-viewport {
+    height: 440px;
+  }
+  .continents-bar {
+    max-width: calc(100% - 60px);
+    gap: 4px;
+  }
+  .continent-chip {
+    padding: 4px 10px;
+    font-size: 0.72rem;
+  }
+}
+
+/* ── Visited Country Highlight ───────────────────────────────────────────── */
+.country-path.country-visited {
+  fill: #7a9e7e;
+}
+html[data-theme="dark"] .country-path.country-visited {
+  fill: #528a59;
+}
+.country-path.country-visited:hover {
+  fill: #5d8762;
+}
+html[data-theme="dark"] .country-path.country-visited:hover {
+  fill: #61a36a;
+}
+
+/* Visited region (city-level subdivision) */
+.region-path.region-visited {
+  fill: #7a9e7e;
+}
+html[data-theme="dark"] .region-path.region-visited {
+  fill: #528a59;
+}
+.region-path.region-visited:hover {
+  fill: #5d8762;
+}
+
+/* ── City Pins ───────────────────────────────────────────────────────────── */
+/* Outer group: only drop-shadow, NO transform on hover (prevents flickering) */
+.city-pin {
+  filter: drop-shadow(0 2px 5px rgba(0,0,0,0.28));
+  transition: filter 0.18s ease;
+}
+.city-pin:hover {
+  filter: drop-shadow(0 4px 12px rgba(0,0,0,0.42));
+}
+
+.pin-hit-area {
+  fill: transparent;
+}
+
+/* Pin body */
+.pin-body {
+  fill: #3d6b41;
+  stroke: #ffffff;
+  stroke-width: 1.2px;
+  stroke-linejoin: round;
+  transition: fill 0.15s ease;
+}
+.city-pin:hover .pin-body {
+  fill: #2a5030;
+}
+html[data-theme="dark"] .pin-body {
+  fill: #7bc47f;
+  stroke: #0d0d0d;
+}
+html[data-theme="dark"] .city-pin:hover .pin-body {
+  fill: #9dd4a1;
+}
+
+/* Inner circle (hollow eye of pin) */
+.pin-inner {
+  fill: #ffffff;
+  pointer-events: none;
+  transition: fill 0.15s ease;
+}
+html[data-theme="dark"] .pin-inner {
+  fill: #0d0d0d;
+}
+
+.pin-count-dot {
+  fill: #ff5252;
+  stroke: #fff;
+  stroke-width: 1.5px;
+}
+
+/* ── Tooltip Badge Variants ───────────────────────────────────────────────── */
+.tooltip-badge.visited {
+  color: #3d6b41;
+}
+html[data-theme="dark"] .tooltip-badge.visited {
+  color: #7bc47f;
+}
+.tooltip-badge.spot {
+  color: #3d6b41;
+}
+html[data-theme="dark"] .tooltip-badge.spot {
+  color: #7bc47f;
 }

@@ -1,3 +1,5 @@
+import { COUNTRY_DATA } from "./countries.js";
+
 const ADMIN_TOKEN_KEY = "c2gno.admin.token";
 const slug = document.body.dataset.slug;
 
@@ -105,8 +107,10 @@ function mockExhibitions() {
 
 let lastScrollY = 0;
 
-// Prevent pinch-to-zoom on iOS devices
-document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+// Prevent pinch-to-zoom on iOS devices (except inside lightbox)
+document.addEventListener("gesturestart", (e) => {
+  if (!e.target.closest || !e.target.closest("#lightbox")) e.preventDefault();
+}, { passive: false });
 
 function qs(selector) {
   return document.querySelector(selector);
@@ -129,7 +133,7 @@ async function requestJson(path, options = {}) {
   if (options.auth && state.adminToken) {
     headers.set("Authorization", `Bearer ${state.adminToken}`);
   }
-  const response = await fetch(path, { ...options, headers });
+  const response = await fetch(path, { credentials: "same-origin", ...options, headers });
   if (!response.ok) {
     let detail = "Request failed";
     try {
@@ -186,9 +190,9 @@ function photoForExhibition(exhibition) {
 
 function buildPhotoCard(photo, title) {
   return `
-    <div class="photo-item admin-manageable" data-photo="${photo.webp_url}" data-meta="${escapeHtml(photo.lens || '')} ${escapeHtml(photo.shutter_speed || '')}">
+    <div class="photo-item admin-manageable" data-photo="${escapeHtml(photo.webp_url)}" data-meta="${escapeHtml(photo.lens || '')} ${escapeHtml(photo.shutter_speed || '')}">
       ${state.adminIdentity ? `<div class="admin-card-actions photo-actions"><button type="button" class="admin-mini-button danger js-admin-delete-photo" data-photo-id="${photo.id}">${i18n().adminDelete}</button></div>` : ""}
-      <img loading="lazy" src="${photo.thumb_url || photo.webp_url}" alt="${escapeHtml(title)}" />
+      <img src="${escapeHtml(photo.thumb_url || photo.webp_url)}" alt="${escapeHtml(title)}" />
       <div class="photo-overlay">
         <span class="photo-title">${escapeHtml(title)}</span>
       </div>
@@ -200,6 +204,16 @@ function exhibitionHtml(exhibition) {
   const title = state.lang === "en" ? exhibition.title_en : exhibition.title_ko;
   const description = state.lang === "en" ? exhibition.description_en : exhibition.description_ko;
   const photos = [...exhibition.photos].reverse().map((photo) => buildPhotoCard(photo, title)).join("");
+  
+  let locationStr = "";
+  if (exhibition.country_id) {
+    const country = COUNTRY_DATA[exhibition.country_id];
+    const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
+    const cityName = state.lang === "ko" ? exhibition.city_ko : exhibition.city_en;
+    if (cityName && countryName) locationStr = `${cityName}, ${countryName}`;
+    else locationStr = countryName || cityName || "";
+  }
+
   const cover = photoForExhibition(exhibition);
   const coverUrl = cover ? (cover.webp_url || cover.thumb_url) : "";
   const adminHeroActions = state.adminIdentity
@@ -235,18 +249,25 @@ function exhibitionHtml(exhibition) {
       <nav class="site-nav" id="site-nav">
         <a href="/gallery.html">Gallery</a>
         <a href="/exhibition.html" aria-current="page">Exhibition</a>
+        <a href="/map.html">Map</a>
         <a href="/about.html">About</a>
       </nav>
     </header>
     ${coverUrl ? `
     <section class="exhibition-hero">
       <div class="exhibition-hero-bg">
-        <img src="${coverUrl}" alt="${escapeHtml(title)}" />
+        <img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(title)}" />
         <div class="exhibition-hero-overlay"></div>
       </div>
       <div class="exhibition-hero-content shell">
         <p class="eyebrow">${statusLabel(exhibition.status)}</p>
         <h1 id="exhibition-page-title">${escapeHtml(title)}</h1>
+        ${locationStr ? `
+        <div class="exhibition-page-location">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          ${escapeHtml(locationStr)}
+        </div>
+        ` : ""}
         <p>${escapeHtml(description || exhibition.slug)}</p>
         ${adminHeroActions}
       </div>
@@ -256,6 +277,12 @@ function exhibitionHtml(exhibition) {
       <section class="page-hero">
         <p class="eyebrow">${statusLabel(exhibition.status)}</p>
         <h1 id="exhibition-page-title">${escapeHtml(title)}</h1>
+        ${locationStr ? `
+        <div class="exhibition-page-location">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          ${escapeHtml(locationStr)}
+        </div>
+        ` : ""}
         <p>${escapeHtml(description || exhibition.slug)}</p>
         ${adminHeroActions}
       </section>
@@ -306,6 +333,44 @@ function exhibitionHtml(exhibition) {
   `;
 }
 
+// ── Lightbox Pinch-to-Zoom State ──
+let lbZoomScale = 1;
+let lbZoomX = 0;
+let lbZoomY = 0;
+
+function resetLightboxZoom() {
+  lbZoomScale = 1;
+  lbZoomX = 0;
+  lbZoomY = 0;
+  const img = qs("#lightbox-image");
+  if (img) {
+    img.style.transform = '';
+    img.classList.remove('lightbox-zoomed');
+  }
+  const lb = qs("#lightbox");
+  if (lb) lb.classList.remove('lightbox-is-zoomed');
+}
+
+function applyLightboxZoom() {
+  const img = qs("#lightbox-image");
+  if (!img) return;
+  if (lbZoomScale <= 1) {
+    lbZoomScale = 1;
+    lbZoomX = 0;
+    lbZoomY = 0;
+    img.style.transform = '';
+    img.classList.remove('lightbox-zoomed');
+    qs("#lightbox")?.classList.remove('lightbox-is-zoomed');
+  } else {
+    const maxPan = (lbZoomScale - 1) * 150;
+    lbZoomX = Math.max(-maxPan, Math.min(maxPan, lbZoomX));
+    lbZoomY = Math.max(-maxPan, Math.min(maxPan, lbZoomY));
+    img.style.transform = `scale(${lbZoomScale}) translate(${lbZoomX / lbZoomScale}px, ${lbZoomY / lbZoomScale}px)`;
+    img.classList.add('lightbox-zoomed');
+    qs("#lightbox")?.classList.add('lightbox-is-zoomed');
+  }
+}
+
 function bindPageActions() {
   const lightbox = qs("#lightbox");
   const lightboxImage = qs("#lightbox-image");
@@ -321,6 +386,8 @@ function bindPageActions() {
     lightboxMeta.textContent = btn.dataset.meta;
     
     lightboxImage.style.animation = '';
+    // Reset zoom when navigating
+    resetLightboxZoom();
     
     const prevBtn = qs("#lightbox-prev");
     const nextBtn = qs("#lightbox-next");
@@ -331,6 +398,7 @@ function bindPageActions() {
   }
 
   function closeLightbox() {
+    resetLightboxZoom();
     lightbox.classList.add("hidden");
   }
 
@@ -372,30 +440,101 @@ function bindPageActions() {
     if (event.key === "ArrowRight" && currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
   });
 
-  // Touch Swipe Gestures for Lightbox
+  // Touch Gestures for Lightbox: Swipe + Pinch-to-Zoom + Double-tap
   let touchStartX = 0;
   let touchStartY = 0;
+  let pinchStartDist = 0;
+  let pinchStartScale = 1;
+  let isPinching = false;
+  let panStartX = 0;
+  let panStartY = 0;
+  let panStartZoomX = 0;
+  let panStartZoomY = 0;
+  let lastTapTime = 0;
+
+  function getTouchDist(touches) {
+    const dx = touches[0].clientX - touches[1].clientX;
+    const dy = touches[0].clientY - touches[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
   if (lightbox) {
     lightbox.addEventListener("touchstart", (e) => {
-      touchStartX = e.touches[0].clientX;
-      touchStartY = e.touches[0].clientY;
-    }, { passive: true });
+      if (e.touches.length === 2) {
+        isPinching = true;
+        pinchStartDist = getTouchDist(e.touches);
+        pinchStartScale = lbZoomScale;
+        e.preventDefault();
+      } else if (e.touches.length === 1) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        panStartX = e.touches[0].clientX;
+        panStartY = e.touches[0].clientY;
+        panStartZoomX = lbZoomX;
+        panStartZoomY = lbZoomY;
+      }
+    }, { passive: false });
+
+    lightbox.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && isPinching) {
+        const dist = getTouchDist(e.touches);
+        lbZoomScale = Math.max(1, Math.min(5, pinchStartScale * (dist / pinchStartDist)));
+        applyLightboxZoom();
+        e.preventDefault();
+      } else if (e.touches.length === 1 && lbZoomScale > 1) {
+        const dx = e.touches[0].clientX - panStartX;
+        const dy = e.touches[0].clientY - panStartY;
+        lbZoomX = panStartZoomX + dx;
+        lbZoomY = panStartZoomY + dy;
+        applyLightboxZoom();
+        e.preventDefault();
+      }
+    }, { passive: false });
 
     lightbox.addEventListener("touchend", (e) => {
-      const touchEndX = e.changedTouches[0].clientX;
-      const touchEndY = e.changedTouches[0].clientY;
-      const diffX = touchEndX - touchStartX;
-      const diffY = touchEndY - touchStartY;
+      if (isPinching) {
+        isPinching = false;
+        if (lbZoomScale <= 1.05) resetLightboxZoom();
+        return;
+      }
 
-      // Ensure the swipe is horizontal and meets a minimum swipe threshold (50px)
-      if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
-        if (diffX > 0 && currentPhotoIndex > 0) {
-          openLightboxAt(currentPhotoIndex - 1, 'prev');
-        } else if (diffX < 0 && currentPhotoIndex < photoButtons.length - 1) {
-          openLightboxAt(currentPhotoIndex + 1, 'next');
+      const now = Date.now();
+      if (now - lastTapTime < 300 && e.changedTouches.length === 1) {
+        e.preventDefault();
+        if (lbZoomScale > 1) {
+          resetLightboxZoom();
+        } else {
+          lbZoomScale = 2.5;
+          const img = qs("#lightbox-image");
+          if (img) {
+            const rect = img.getBoundingClientRect();
+            const tapX = e.changedTouches[0].clientX;
+            const tapY = e.changedTouches[0].clientY;
+            lbZoomX = (rect.left + rect.width / 2 - tapX) * 1.2;
+            lbZoomY = (rect.top + rect.height / 2 - tapY) * 1.2;
+          }
+          applyLightboxZoom();
+        }
+        lastTapTime = 0;
+        return;
+      }
+      lastTapTime = now;
+
+      if (lbZoomScale <= 1) {
+        const touchEndX = e.changedTouches[0].clientX;
+        const touchEndY = e.changedTouches[0].clientY;
+        const diffX = touchEndX - touchStartX;
+        const diffY = touchEndY - touchStartY;
+
+        if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
+          if (diffX > 0 && currentPhotoIndex > 0) {
+            openLightboxAt(currentPhotoIndex - 1, 'prev');
+          } else if (diffX < 0 && currentPhotoIndex < photoButtons.length - 1) {
+            openLightboxAt(currentPhotoIndex + 1, 'next');
+          }
         }
       }
-    }, { passive: true });
+    }, { passive: false });
   }
   let footerClickCount = 0;
   let footerClickTimer = null;
@@ -570,9 +709,9 @@ async function handleLogin(form) {
       password: formData.get("password"),
     }),
   });
-  state.adminToken = result.access_token;
+  state.adminToken = "true";
   localStorage.setItem(ADMIN_TOKEN_KEY, state.adminToken);
-  await verifyAdminSession();
+  verifyAdminSession();
   await refreshCurrentExhibition();
 }
 
@@ -769,10 +908,15 @@ async function loadExhibition() {
   qs("#visitor-app").querySelectorAll("#feed-grid .photo-item").forEach((card) => {
     const img = card.querySelector("img");
     if (!img) return;
-    img.addEventListener("load", () => {
+    if (img.complete) {
       img.classList.add("loaded");
       setMasonrySpan(card);
-    }, { once: true });
+    } else {
+      img.addEventListener("load", () => {
+        img.classList.add("loaded");
+        setMasonrySpan(card);
+      }, { once: true });
+    }
     masonryObserver.observe(img);
     revealObserver.observe(card);
   });

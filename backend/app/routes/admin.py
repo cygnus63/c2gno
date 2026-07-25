@@ -3,25 +3,38 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status, Request
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from sqlalchemy import case, func
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..auth import create_access_token, verify_password
+from ..backup_service import create_backup, delete_backup, get_backups_dir, list_backups, restore_backup
+from ..config import get_settings
 from ..database import get_db
 from ..deps import get_current_admin
+from ..limiter import get_client_ip, limiter
 from ..models import Admin, Exhibition, ExhibitionStatus, Photo, ProcessingStatus, SiteContent
 from ..schemas import (
     AdminIdentity,
     ExhibitionCreate,
-    ExhibitionUpdate,
     ExhibitionOrderUpdate,
     ExhibitionReorder,
     ExhibitionRead,
     ExhibitionStatusUpdate,
+    ExhibitionUpdate,
     LoginRequest,
     PhotoRead,
     PhotoStatusResponse,
@@ -33,32 +46,114 @@ from ..schemas import (
 from ..services import (
     delete_photo_assets,
     process_photo_job,
-
     repair_exhibition_cover,
+    serialize_photo,
     serialize_exhibition,
 )
-from ..backup_service import create_backup, list_backups, restore_backup, get_backups_dir
+from ..scheduler import configure_scheduler, load_scheduler_config
 from ..telegram import send_login_alert
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
+ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png"}
+
+
+def _cookie_secure() -> bool:
+    return get_settings().environment != "development"
+
+
+def _image_extension(filename: str | None) -> str:
+    if not filename or "." not in filename:
+        return ""
+    return filename.rsplit(".", 1)[-1].lower()
+
+
+def _validate_image_uploads(files: list[UploadFile]) -> None:
+    for file in files:
+        ext = _image_extension(file.filename)
+        if ext not in ALLOWED_IMAGE_EXTENSIONS:
+            label = ext or "unknown"
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported file type: {label}")
+
+
+async def _queue_photo_uploads(
+    *,
+    files: list[UploadFile],
+    exhibition_id: int | None,
+    background_tasks: BackgroundTasks,
+    db: Session,
+) -> dict:
+    _validate_image_uploads(files)
+    accepted: list[dict] = []
+    for file in files:
+        content = await file.read()
+        photo = Photo(
+            exhibition_id=exhibition_id,
+            original_filename=file.filename or "upload.bin",
+            storage_key=f"pending-{uuid4().hex}",
+            processing_status=ProcessingStatus.PENDING,
+        )
+        db.add(photo)
+        db.flush()
+        accepted.append({"photo_id": photo.id, "processing_status": photo.processing_status})
+        background_tasks.add_task(
+            process_photo_job,
+            photo.id,
+            exhibition_id,
+            photo.original_filename,
+            content,
+        )
+    db.commit()
+    if len(accepted) == 1:
+        return accepted[0]
+    return {"items": accepted}
+
+
+def _content_response(rows: list[SiteContent]) -> SiteContentRead:
+    return SiteContentRead(
+        items=[
+            SiteContentItem(key=row.key, value_ko=row.value_ko, value_en=row.value_en)
+            for row in rows
+        ]
+    )
+
 
 @router.post("/auth/login", response_model=TokenResponse)
-async def login(payload: LoginRequest, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or request.headers.get("x-real-ip")
-    if not ip:
-        ip = request.client.host if request.client else "unknown"
+@limiter.limit("5/minute")
+async def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    ip = get_client_ip(request)
     admin = db.query(Admin).filter(Admin.email == payload.email).first()
-    
+
     if not admin or not admin.is_active or not verify_password(payload.password, admin.password_hash):
         background_tasks.add_task(send_login_alert, payload.email, False, ip)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
-        
+
     admin.last_login_at = datetime.now(UTC).replace(tzinfo=None)
     db.commit()
-    
+
     background_tasks.add_task(send_login_alert, payload.email, True, ip)
-    return TokenResponse(access_token=create_access_token(admin.email))
+    token = create_access_token(admin.email)
+    response.set_cookie(
+        key="access_token",
+        value=token,
+        httponly=True,
+        secure=_cookie_secure(),
+        samesite="lax",
+        max_age=8 * 60 * 60,
+    )
+    return TokenResponse(access_token=token)
+
+
+@router.post("/auth/logout")
+async def logout(response: Response):
+    response.delete_cookie(key="access_token", secure=_cookie_secure(), httponly=True, samesite="lax")
+    return {"message": "Logged out successfully"}
 
 
 @router.get("/me", response_model=AdminIdentity)
@@ -88,7 +183,7 @@ def create_exhibition(
 ):
     data = payload.model_dump()
     # sort_order가 명시되지 않았으면 현재 최대값 + 1로 자동 계산
-    if not payload.model_fields_set or "sort_order" not in payload.model_fields_set:
+    if "sort_order" not in payload.model_fields_set:
         max_order = db.query(func.coalesce(func.max(Exhibition.sort_order), 0)).scalar()
         data["sort_order"] = max_order + 1
     exhibition = Exhibition(**data)
@@ -151,10 +246,9 @@ def update_exhibition(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
 
     previous_status = exhibition.status
-    # Only apply fields that were explicitly provided (not None)
+    # Apply fields that were explicitly provided (including None for unsetting)
     for field, value in payload.model_dump(exclude_unset=True).items():
-        if value is not None:
-            setattr(exhibition, field, value)
+        setattr(exhibition, field, value)
     if previous_status != exhibition.status and exhibition.status != ExhibitionStatus.HIDDEN and exhibition.published_at is None:
         exhibition.published_at = datetime.now(UTC).replace(tzinfo=None)
 
@@ -185,7 +279,7 @@ def update_exhibition_status(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
     previous_status = exhibition.status
     exhibition.status = payload.status
-    if previous_status != payload.status and payload.status != "HIDDEN" and exhibition.published_at is None:
+    if previous_status != payload.status and payload.status != ExhibitionStatus.HIDDEN and exhibition.published_at is None:
         exhibition.published_at = datetime.now(UTC).replace(tzinfo=None)
     db.commit()
     db.refresh(exhibition)
@@ -242,29 +336,12 @@ async def upload_photo(
     if not exhibition:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
 
-    accepted: list[dict] = []
-    for file in files:
-        content = await file.read()
-        photo = Photo(
-            exhibition_id=exhibition_id,
-            original_filename=file.filename or "upload.bin",
-            storage_key=f"pending-{uuid4().hex}",
-            processing_status=ProcessingStatus.PENDING,
-        )
-        db.add(photo)
-        db.flush()
-        accepted.append({"photo_id": photo.id, "processing_status": photo.processing_status})
-        background_tasks.add_task(
-            process_photo_job,
-            photo.id,
-            exhibition_id,
-            photo.original_filename,
-            content,
-        )
-    db.commit()
-    if len(accepted) == 1:
-        return accepted[0]
-    return {"items": accepted}
+    return await _queue_photo_uploads(
+        files=files,
+        exhibition_id=exhibition_id,
+        background_tasks=background_tasks,
+        db=db,
+    )
 
 
 @router.post("/photos", status_code=status.HTTP_202_ACCEPTED)
@@ -275,29 +352,12 @@ async def upload_photo_standalone(
     db: Session = Depends(get_db),
 ):
     """Upload photos without associating them to an exhibition (gallery-only photos)."""
-    accepted: list[dict] = []
-    for file in files:
-        content = await file.read()
-        photo = Photo(
-            exhibition_id=None,
-            original_filename=file.filename or "upload.bin",
-            storage_key=f"pending-{uuid4().hex}",
-            processing_status=ProcessingStatus.PENDING,
-        )
-        db.add(photo)
-        db.flush()
-        accepted.append({"photo_id": photo.id, "processing_status": photo.processing_status})
-        background_tasks.add_task(
-            process_photo_job,
-            photo.id,
-            None,
-            photo.original_filename,
-            content,
-        )
-    db.commit()
-    if len(accepted) == 1:
-        return accepted[0]
-    return {"items": accepted}
+    return await _queue_photo_uploads(
+        files=files,
+        exhibition_id=None,
+        background_tasks=background_tasks,
+        db=db,
+    )
 
 
 @router.get("/photos/unassigned", response_model=list[PhotoRead])
@@ -312,7 +372,7 @@ def list_unassigned_photos(
         .order_by(Photo.created_at.desc())
         .all()
     )
-    return photos
+    return [serialize_photo(photo) for photo in photos]
 
 
 class _PhotoAssign(BaseModel):
@@ -395,7 +455,7 @@ def delete_photo(
 def get_content_public(db: Session = Depends(get_db)):
     """Public endpoint — no auth required — for visitor pages to load site copy."""
     rows = db.query(SiteContent).order_by(SiteContent.key).all()
-    return SiteContentRead(items=[SiteContentItem(key=r.key, value_ko=r.value_ko, value_en=r.value_en) for r in rows])
+    return _content_response(rows)
 
 
 @router.get("/content", response_model=SiteContentRead)
@@ -404,7 +464,7 @@ def get_content(
     db: Session = Depends(get_db),
 ):
     rows = db.query(SiteContent).order_by(SiteContent.key).all()
-    return SiteContentRead(items=[SiteContentItem(key=r.key, value_ko=r.value_ko, value_en=r.value_en) for r in rows])
+    return _content_response(rows)
 
 
 @router.patch("/content", response_model=SiteContentItem)
@@ -443,7 +503,6 @@ def trigger_restore(
     filename: str,
     _: Admin = Depends(get_current_admin),
 ):
-    from ..backup_service import restore_backup
     restore_backup(filename)
     return {"message": "Restore successful"}
 
@@ -453,7 +512,6 @@ def delete_backup_endpoint(
     filename: str,
     _: Admin = Depends(get_current_admin),
 ):
-    from ..backup_service import delete_backup
     delete_backup(filename)
 
 
@@ -462,6 +520,8 @@ def download_backup(
     filename: str,
     _: Admin = Depends(get_current_admin),
 ):
+    if ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
     backup_path = get_backups_dir() / filename
     if not backup_path.exists() or not backup_path.is_file():
         raise HTTPException(status_code=404, detail="Backup archive not found")
@@ -469,32 +529,22 @@ def download_backup(
 
 
 @router.post("/system/reload-scheduler", status_code=status.HTTP_200_OK)
-def reload_scheduler(request: Request, _: Admin = Depends(get_current_admin), db: Session = Depends(get_db)):
-    from sqlalchemy import select
-    day_row = db.execute(select(SiteContent).where(SiteContent.key == "system.weekly_report_day")).scalar_one_or_none()
-    hour_row = db.execute(select(SiteContent).where(SiteContent.key == "system.weekly_report_hour")).scalar_one_or_none()
-    day = day_row.value_en if day_row and day_row.value_en else "mon"
-    hour = int(hour_row.value_en) if hour_row and hour_row.value_en and hour_row.value_en.isdigit() else 9
-    
-    ab_enabled_row = db.execute(select(SiteContent).where(SiteContent.key == "system.auto_backup")).scalar_one_or_none()
-    ab_day_row = db.execute(select(SiteContent).where(SiteContent.key == "system.auto_backup_day")).scalar_one_or_none()
-    ab_hour_row = db.execute(select(SiteContent).where(SiteContent.key == "system.auto_backup_hour")).scalar_one_or_none()
-    
-    ab_enabled = ab_enabled_row.value_en == "true" if ab_enabled_row else False
-    ab_day = ab_day_row.value_en if ab_day_row and ab_day_row.value_en else "sun"
-    ab_hour = int(ab_hour_row.value_en) if ab_hour_row and ab_hour_row.value_en and ab_hour_row.value_en.isdigit() else 3
-    
-    from ..scheduler import send_weekly_report, auto_backup_job
+def reload_scheduler(
+    request: Request,
+    _: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
     if hasattr(request.app.state, "scheduler"):
-        scheduler = request.app.state.scheduler
-        scheduler.add_job(send_weekly_report, 'cron', day_of_week=day, hour=hour, minute=0, id='weekly_report', replace_existing=True)
-        if ab_enabled:
-            scheduler.add_job(auto_backup_job, 'cron', day_of_week=ab_day, hour=ab_hour, minute=0, id='auto_backup', replace_existing=True)
-        else:
-            if scheduler.get_job('auto_backup'):
-                scheduler.remove_job('auto_backup')
-        return {"message": "Scheduler reloaded", "day": day, "hour": hour, "ab_enabled": ab_enabled}
+        config = load_scheduler_config(db)
+        configure_scheduler(request.app.state.scheduler, config)
+        return {
+            "message": "Scheduler reloaded",
+            "day": config.weekly_report_day,
+            "hour": config.weekly_report_hour,
+            "ab_enabled": config.auto_backup_enabled,
+        }
     return {"message": "Scheduler not running"}
+
 
 @router.post("/system/test-telegram", status_code=status.HTTP_200_OK)
 async def test_telegram_notification(_: Admin = Depends(get_current_admin)):

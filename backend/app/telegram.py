@@ -11,7 +11,7 @@ def get_system_setting(db, key: str, default: str = "") -> str:
     row = db.execute(select(SiteContent).where(SiteContent.key == key)).scalar_one_or_none()
     return row.value_en if row else default
 
-async def send_telegram_message(text: str, message_type: str = None) -> None:
+async def send_telegram_message(text: str, message_type: str | None = None) -> None:
     with db_context() as db:
         
         if message_type == "login" and get_system_setting(db, "system.alert_login", "true") != "true":

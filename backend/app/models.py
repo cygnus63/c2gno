@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -53,6 +53,11 @@ class Exhibition(Base):
     )
     show_in_gallery: Mapped[bool] = mapped_column(Boolean, default=True)
     cover_photo_id: Mapped[int | None] = mapped_column(ForeignKey("photos.id"), nullable=True)
+    country_id: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    city_ko: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    city_en: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive)

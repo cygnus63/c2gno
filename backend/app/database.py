@@ -46,3 +46,25 @@ def init_db() -> None:
     from . import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+
+    # Auto-migrate SQLite schema for exhibitions
+    from sqlalchemy import text
+    try:
+        with engine.begin() as conn:
+            # Check if column exists by trying to add it
+            try: conn.execute(text("ALTER TABLE exhibitions ADD COLUMN country_id VARCHAR(3)"))
+            except Exception: pass
+            
+            try: conn.execute(text("ALTER TABLE exhibitions ADD COLUMN city_ko VARCHAR"))
+            except Exception: pass
+            
+            try: conn.execute(text("ALTER TABLE exhibitions ADD COLUMN city_en VARCHAR"))
+            except Exception: pass
+            
+            try: conn.execute(text("ALTER TABLE exhibitions ADD COLUMN latitude FLOAT"))
+            except Exception: pass
+            
+            try: conn.execute(text("ALTER TABLE exhibitions ADD COLUMN longitude FLOAT"))
+            except Exception: pass
+    except Exception:
+        pass

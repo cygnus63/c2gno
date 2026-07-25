@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Map — CiGNo's Portfolio</title>
+  <meta name="view-transition" content="same-origin" />
+  <meta name="description" content="전 세계 대륙 지도 - c2gno" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Map — c2gno" />
+  <meta property="og:description" content="전 세계 대륙 지도" />
+  <meta property="og:image" content="opengraph.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="opengraph.jpg" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.documentElement.style.background = t === "dark" ? "#0d0d0d" : "#f8f8f6"; document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+</head>
+
+<body data-page="map">
+  <!-- Header -->
+  <header class="site-header">
+    <a class="site-mark" href="./index.html" aria-label="c2gno home">
+      <img class="logo logo-light" src="logo_black.png" alt="c2gno" />
+      <img class="logo logo-dark" src="logo_white.png" alt="c2gno" />
+    </a>
+    <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false">
+      <span class="hamburger-bar"></span>
+      <span class="hamburger-bar"></span>
+      <span class="hamburger-bar"></span>
+    </button>
+    <nav class="site-nav" id="site-nav">
+      <a href="./gallery.html">Gallery</a>
+      <a href="./exhibition.html">Exhibition</a>
+      <a href="./map.html" class="current">Map</a>
+      <a href="./about.html">About</a>
+    </nav>
+  </header>
+
+  <!-- Main -->
+  <main class="shell map-main">
+
+    <!-- Map Container -->
+    <section class="map-section">
+      <div class="map-wrapper" id="map-wrapper">
+        <!-- Interactive Controls -->
+        <div class="map-controls">
+          <button class="map-btn" id="map-zoom-in" type="button" title="Zoom In" aria-label="Zoom In">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+          <button class="map-btn" id="map-zoom-out" type="button" title="Zoom Out" aria-label="Zoom Out">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+          <button class="map-btn" id="map-reset" type="button" title="Reset View" aria-label="Reset View">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+              <path d="M3 3v5h5"></path>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Vector Map Container -->
+        <div class="map-viewport" id="map-viewport">
+          <div class="map-stage" id="map-stage">
+            <!-- SVG Map will be dynamically rendered by map.js -->
+          </div>
+        </div>
+
+        <!-- Hover Info Tooltip -->
+        <div class="map-tooltip" id="map-tooltip" aria-hidden="true"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">© 2026 CIGNO. ALL RIGHTS RESERVED.</div>
+  </footer>
+
+  <div class="bottom-controls" aria-label="Display controls">
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle theme" title="Toggle theme">
+      <span class="theme-toggle-track">
+        <span class="theme-toggle-thumb">
+          <span class="theme-icon theme-icon-sun">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round">
+              <circle cx="12" cy="12" r="4" />
+              <line x1="12" y1="2" x2="12" y2="5" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+              <line x1="2" y1="12" x2="5" y2="12" />
+              <line x1="19" y1="12" x2="22" y2="12" />
+              <line x1="4.22" y1="4.22" x2="6.34" y2="6.34" />
+              <line x1="17.66" y1="17.66" x2="19.78" y2="19.78" />
+              <line x1="19.78" y1="4.22" x2="17.66" y2="6.34" />
+              <line x1="6.34" y1="17.66" x2="4.22" y2="19.78" />
+            </svg>
+          </span>
+          <span class="theme-icon theme-icon-moon">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          </span>
+        </span>
+      </span>
+    </button>
+    <button class="toggle" id="lang-toggle" type="button">KO / EN</button>
+  </div>
+
+  <script type="module" src="map.js"></script>
+</body>
+
+</html>

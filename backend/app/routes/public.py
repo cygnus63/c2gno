@@ -2,20 +2,23 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import case
+
 from sqlalchemy.orm import Session, selectinload
 
 from ..config import get_settings
-from ..database import get_db
+from ..database import db_context, get_db
 from ..models import Exhibition, ExhibitionStatus, Photo, ProcessingStatus
 from ..schemas import ExhibitionRead, FeedResponse, OgResponse
 from ..services import serialize_exhibition, serialize_photo
 from ..storage import media_url
+from ..limiter import limiter
 
 router = APIRouter(prefix="/api/public", tags=["public"])
 
 @router.get("/feed", response_model=FeedResponse)
+@limiter.limit("60/minute")
 def ended_feed(
+    request: Request,
     cursor: int | None = Query(default=None),  # offset-based cursor
     limit: int = Query(default=12, le=40),
     db: Session = Depends(get_db),
@@ -25,7 +28,7 @@ def ended_feed(
         db.query(Photo, Exhibition)
         .join(Exhibition, Photo.exhibition_id == Exhibition.id)
         .filter(
-            Exhibition.show_in_gallery == True,
+            Exhibition.show_in_gallery.is_(True),
             Exhibition.status != ExhibitionStatus.HIDDEN,
             Photo.processing_status == ProcessingStatus.READY,
         )
@@ -51,7 +54,8 @@ def ended_feed(
 
 
 @router.get("/exhibitions/active", response_model=list[ExhibitionRead])
-def active_exhibitions(db: Session = Depends(get_db)):
+@limiter.limit("60/minute")
+def active_exhibitions(request: Request, db: Session = Depends(get_db)):
     exhibitions = (
         db.query(Exhibition)
         .options(selectinload(Exhibition.photos))
@@ -63,7 +67,8 @@ def active_exhibitions(db: Session = Depends(get_db)):
 
 
 @router.get("/exhibitions", response_model=list[ExhibitionRead])
-def public_exhibitions(db: Session = Depends(get_db)):
+@limiter.limit("60/minute")
+def public_exhibitions(request: Request, db: Session = Depends(get_db)):
     exhibitions = (
         db.query(Exhibition)
         .options(selectinload(Exhibition.photos))
@@ -75,7 +80,8 @@ def public_exhibitions(db: Session = Depends(get_db)):
 
 
 @router.get("/exhibitions/{slug}", response_model=ExhibitionRead)
-def exhibition_detail(slug: str, db: Session = Depends(get_db)):
+@limiter.limit("60/minute")
+def exhibition_detail(request: Request, slug: str, db: Session = Depends(get_db)):
     exhibition = (
         db.query(Exhibition)
         .options(selectinload(Exhibition.photos))
@@ -88,7 +94,8 @@ def exhibition_detail(slug: str, db: Session = Depends(get_db)):
 
 
 @router.get("/exhibitions/{slug}/og", response_model=OgResponse)
-def exhibition_og(slug: str, db: Session = Depends(get_db)):
+@limiter.limit("60/minute")
+def exhibition_og(request: Request, slug: str, db: Session = Depends(get_db)):
     exhibition = (
         db.query(Exhibition)
         .options(selectinload(Exhibition.photos))
@@ -127,48 +134,52 @@ def exhibition_og(slug: str, db: Session = Depends(get_db)):
 
 
 @router.get("/config")
-def public_config():
+@limiter.limit("60/minute")
+def public_config(request: Request):
     settings = get_settings()
     return {"ga4_measurement_id": settings.ga4_measurement_id}
 
 
 def render_exhibition_html(slug: str, request: Request) -> HTMLResponse:
-    db = next(get_db())
-    try:
-        og = exhibition_og(slug, db)
-    finally:
-        db.close()
+    with db_context() as db:
+        og = exhibition_og(request, slug, db)
+    import html as html_lib
     settings = get_settings()
+    html_slug = html_lib.escape(slug)
+    html_title = html_lib.escape(og.title)
+    html_desc = html_lib.escape(og.description)
+    html_url = html_lib.escape(og.url)
+    html_img = html_lib.escape(og.image_url) if og.image_url else ""
     image_tag = (
-        f'<meta property="og:image" content="{og.image_url}" />'
-        if og.image_url
+        f'<meta property="og:image" content="{html_img}" />'
+        if html_img
         else ""
     )
-    html = f"""<!DOCTYPE html>
+    content = f"""<!DOCTYPE html>
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>{og.title}</title>
-    <meta name="description" content="{og.description}" />
-    <meta property="og:title" content="{og.title}" />
-    <meta property="og:description" content="{og.description}" />
-    <meta property="og:url" content="{og.url}" />
+    <title>{html_title}</title>
+    <meta name="description" content="{html_desc}" />
+    <meta property="og:title" content="{html_title}" />
+    <meta property="og:description" content="{html_desc}" />
+    <meta property="og:url" content="{html_url}" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="{og.image_url}" />
+    <meta name="twitter:image" content="{html_img}" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     {image_tag}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body data-page="exhibition" data-slug="{slug}" data-ga4="{settings.ga4_measurement_id}">
+  <body data-page="exhibition" data-slug="{html_slug}" data-ga4="{settings.ga4_measurement_id}">
     <div id="visitor-app"></div>
     <script type="module" src="/exhibition.js"></script>
   </body>
 </html>"""
     return HTMLResponse(
-        content=html,
+        content=content,
         headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",
             "Pragma": "no-cache",

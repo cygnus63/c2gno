@@ -31,6 +31,11 @@ class ExhibitionCreate(BaseModel):
     status: ExhibitionStatus = ExhibitionStatus.HIDDEN
     show_in_gallery: bool = True
     sort_order: int = 100
+    country_id: str | None = None
+    city_ko: str | None = None
+    city_en: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class ExhibitionUpdate(BaseModel):
@@ -44,6 +49,11 @@ class ExhibitionUpdate(BaseModel):
     show_in_gallery: bool | None = None
     sort_order: int | None = None
     cover_photo_id: int | None = None
+    country_id: str | None = None
+    city_ko: str | None = None
+    city_en: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class ExhibitionStatusUpdate(BaseModel):
@@ -64,7 +74,6 @@ class PhotoStatusResponse(BaseModel):
     webp_path: str | None = None
     thumb_path: str | None = None
 
-
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -84,6 +93,8 @@ class PhotoRead(BaseModel):
 
     processing_status: ProcessingStatus
 
+    model_config = ConfigDict(from_attributes=True)
+
 
 class ExhibitionRead(BaseModel):
     id: int
@@ -97,7 +108,14 @@ class ExhibitionRead(BaseModel):
     sort_order: int
     published_at: datetime | None
     cover_photo_id: int | None
-    photos: list[PhotoRead] = []
+    country_id: str | None = None
+    city_ko: str | None = None
+    city_en: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    photos: list[PhotoRead] = Field(default_factory=list)
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class FeedItem(BaseModel):

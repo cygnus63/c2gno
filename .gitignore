@@ -1,0 +1,13 @@
+.pytest_cache/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+.env*
+data/sqlite/*.db
+storage/originals/*
+storage/derived/
+*.db
+backend/storage_temp/
+storage/
+c2gno_browser_test_report.md

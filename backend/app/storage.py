@@ -13,7 +13,7 @@ from .config import get_settings
 _LOGO_PATH = Path(__file__).parent / "logo_white.png"
 
 # Watermark settings
-# Portrait: 15% of width (22*0.7), Landscape: 10% of width (14*0.7)
+# Portrait: 15.4% of width, Landscape: 9.8% of width
 _WATERMARK_WIDTH_RATIO_PORTRAIT  = 0.154
 _WATERMARK_WIDTH_RATIO_LANDSCAPE = 0.098
 _WATERMARK_OPACITY = 0.30           # 30% opacity
@@ -44,9 +44,9 @@ def build_storage_key(original_filename: str) -> str:
 def _apply_watermark(image: Image.Image) -> Image.Image:
     """Stamp a semi-transparent logo onto the bottom-centre of *image*.
 
-    - Portrait images: logo width = 22% of image width
-    - Landscape images: logo width = 14% of image width (less intrusive on wide shots)
-    - Opacity: 70%
+    - Portrait images: logo width = 15.4% of image width
+    - Landscape images: logo width = 9.8% of image width
+    - Opacity: 30%
     - Position: bottom-centre, margin = 7% of short side (higher than before)
     """
     if not _LOGO_PATH.exists():
@@ -67,7 +67,7 @@ def _apply_watermark(image: Image.Image) -> Image.Image:
     logo = logo.resize((logo_target_w, logo_target_h), Image.LANCZOS)
 
     # --- adjust opacity ---
-    r, g, b, a = logo.split()
+    _, _, _, a = logo.split()
     a = a.point(lambda x: int(x * _WATERMARK_OPACITY))
     logo.putalpha(a)
 
@@ -83,7 +83,7 @@ def _apply_watermark(image: Image.Image) -> Image.Image:
     return canvas.convert("RGB")
 
 
-def save_assets(storage_key: str, original_filename: str, content: bytes) -> StoredAssets:
+def save_assets(storage_key: str, content: bytes) -> StoredAssets:
     ensure_storage_layout()
     root = get_settings().nas_photo_root
 

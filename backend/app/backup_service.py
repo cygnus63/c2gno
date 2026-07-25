@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime
-import os
 import shutil
 import sqlite3
 import tarfile
@@ -12,14 +11,16 @@ from fastapi import HTTPException
 
 from .config import get_settings
 
-settings = get_settings()
 
 def get_backups_dir() -> Path:
+    settings = get_settings()
     backup_dir = settings.db_file_path.parent / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
     return backup_dir
 
+
 def create_backup() -> str:
+    settings = get_settings()
     backup_dir = get_backups_dir()
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     backup_name = f"c2gno_backup_{timestamp}"
@@ -55,6 +56,7 @@ def create_backup() -> str:
 
     return archive_path.name
 
+
 def list_backups() -> list[dict]:
     backup_dir = get_backups_dir()
     backups = []
@@ -71,7 +73,11 @@ def list_backups() -> list[dict]:
     backups.sort(key=lambda x: x["created_at"], reverse=True)
     return backups
 
+
 def restore_backup(filename: str):
+    settings = get_settings()
+    if ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
     backup_dir = get_backups_dir()
     archive_path = backup_dir / filename
     
@@ -81,10 +87,12 @@ def restore_backup(filename: str):
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_dir_path = Path(temp_dir)
         
-        # 1. Extract the archive
         try:
             with tarfile.open(archive_path, "r:gz") as tar:
-                tar.extractall(path=temp_dir_path)
+                for member in tar.getmembers():
+                    if member.name.startswith('/') or '..' in member.name:
+                        raise HTTPException(400, "Invalid archive member path")
+                tar.extractall(path=temp_dir_path, filter="data")
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Failed to extract archive: {e}")
             
@@ -125,6 +133,7 @@ def restore_backup(filename: str):
                         shutil.copy2(item, settings.nas_photo_root / item.name)
             except Exception as e:
                 raise HTTPException(status_code=500, detail=f"Failed to restore storage directory: {e}")
+
 
 def delete_backup(filename: str):
     if ".." in filename or "/" in filename or "\\" in filename:

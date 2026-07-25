@@ -83,12 +83,23 @@ def serialize_photo(photo: Photo) -> dict:
         "captured_at": photo.captured_at,
         "webp_url": media_url(photo.webp_path),
         "thumb_url": media_url(photo.thumb_path),
-
         "processing_status": photo.processing_status,
     }
 
 
 def serialize_exhibition(exhibition: Exhibition, include_photos: bool = True) -> dict:
+    photos = []
+    if include_photos:
+        photos = [
+            serialize_photo(photo)
+            for photo in sorted(
+                exhibition.photos,
+                # sort_key ASC (oldest first); fall back to id so photos without sort_key
+                # still appear in a consistent order.
+                key=lambda item: (item.sort_key if item.sort_key is not None else item.id),
+            )
+        ]
+
     return {
         "id": exhibition.id,
         "title_ko": exhibition.title_ko,
@@ -101,21 +112,16 @@ def serialize_exhibition(exhibition: Exhibition, include_photos: bool = True) ->
         "sort_order": exhibition.sort_order,
         "published_at": exhibition.published_at,
         "cover_photo_id": exhibition.cover_photo_id,
-        "photos": [
-            serialize_photo(photo)
-            for photo in sorted(
-                exhibition.photos,
-                # sort_key ASC (oldest first); fall back to id so photos without sort_key
-                # still appear in a consistent order
-                key=lambda item: (item.sort_key if item.sort_key is not None else item.id),
-            )
-            if include_photos
-        ],
+        "country_id": exhibition.country_id,
+        "city_ko": exhibition.city_ko,
+        "city_en": exhibition.city_en,
+        "latitude": exhibition.latitude,
+        "longitude": exhibition.longitude,
+        "photos": photos,
     }
 
 
-
-def process_photo_job(photo_id: int, exhibition_id: int, original_filename: str, content: bytes) -> None:
+def process_photo_job(photo_id: int, exhibition_id: int | None, original_filename: str, content: bytes) -> None:
     with db_context() as db:
         photo = db.get(Photo, photo_id)
         if not photo:
@@ -124,7 +130,7 @@ def process_photo_job(photo_id: int, exhibition_id: int, original_filename: str,
 
         try:
             storage_key = build_storage_key(original_filename)
-            assets = save_assets(storage_key, original_filename, content)
+            assets = save_assets(storage_key, content)
             exif = extract_exif(content)
 
             photo.storage_key = assets.storage_key

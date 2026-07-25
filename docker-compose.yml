@@ -1,0 +1,30 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - .env
+    environment:
+      - NAS_PHOTO_ROOT=/app/storage
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+    volumes:
+      - ${C2GNO_DB_DIR:-./data/sqlite}:/app/data
+      - ${C2GNO_STORAGE_DIR:-./storage}:/app/storage
+    user: "${PUID:-1000}:${PGID:-1000}"
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on:
+      - backend
+    ports:
+      - "8920:80"
+    volumes:
+      - ${C2GNO_NGINX_CONF:-./infra/nginx/nginx.conf}:/etc/nginx/conf.d/default.conf:ro
+      - ${C2GNO_NGINX_SECURITY_HEADERS:-./infra/nginx/security_headers.conf}:/etc/nginx/security_headers.conf:ro
+      - ${C2GNO_FRONTEND_ADMIN:-./frontend/admin}:/usr/share/nginx/html/admin:ro
+      - ${C2GNO_FRONTEND_VISITOR:-./frontend/visitor}:/usr/share/nginx/html/visitor:ro
+      - ${C2GNO_STORAGE_DIR:-./storage}:/media:ro
+    restart: unless-stopped

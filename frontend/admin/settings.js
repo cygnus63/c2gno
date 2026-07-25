@@ -7,7 +7,7 @@ async function api(path, options = {}) {
   const token = getToken();
   const headers = new Headers(options.headers || {});
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(path, { ...options, headers });
+  const response = await fetch(path, { credentials: "same-origin", ...options, headers });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
     throw new Error(payload.detail || "요청에 실패했습니다.");
@@ -250,7 +250,7 @@ function renderBackups(backups) {
       showToast("백업 파일을 다운로드 중입니다...");
       try {
         const response = await fetch(`/api/admin/backups/${encodeURIComponent(filename)}/download`, {
-          headers: { "Authorization": `Bearer ${getToken()}` }
+          credentials: "same-origin"
         });
         if (!response.ok) {
           const body = await response.json().catch(() => ({}));
