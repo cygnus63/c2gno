@@ -209,7 +209,7 @@ function exhibitionHtml(exhibition) {
   if (exhibition.country_id) {
     const country = COUNTRY_DATA[exhibition.country_id];
     const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
-    const cityName = state.lang === "ko" ? exhibition.city_ko : exhibition.city_en;
+    const cityName = state.lang === "ko" ? (exhibition.city_ko || exhibition.city_en) : (exhibition.city_en || exhibition.city_ko);
     if (cityName && countryName) locationStr = `${cityName}, ${countryName}`;
     else locationStr = countryName || cityName || "";
   }
@@ -395,6 +395,15 @@ function bindPageActions() {
     if (nextBtn) nextBtn.style.display = (index >= photoButtons.length - 1) ? "none" : "";
 
     lightbox.classList.remove("hidden");
+
+    if (index > 0 && photoButtons[index - 1]) {
+      const pImg = new Image();
+      pImg.src = photoButtons[index - 1].dataset.photo;
+    }
+    if (index < photoButtons.length - 1 && photoButtons[index + 1]) {
+      const nImg = new Image();
+      nImg.src = photoButtons[index + 1].dataset.photo;
+    }
   }
 
   function closeLightbox() {
@@ -434,10 +443,18 @@ function bindPageActions() {
     if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
   });
   document.addEventListener("keydown", (event) => {
+    if (event.repeat) return;
     if (!lightbox || lightbox.classList.contains("hidden")) return;
+    
     if (event.key === "Escape") closeLightbox();
-    if (event.key === "ArrowLeft" && currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1, 'prev');
-    if (event.key === "ArrowRight" && currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      if (currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1, 'prev');
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
+    }
   });
 
   // Touch Gestures for Lightbox: Swipe + Pinch-to-Zoom + Double-tap

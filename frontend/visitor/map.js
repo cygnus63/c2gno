@@ -41,6 +41,11 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
+const isTouchDevice = () => 
+  window.matchMedia("(hover: none) and (pointer: coarse)").matches || 
+  ("ontouchstart" in window) || 
+  navigator.maxTouchPoints > 0;
+
 function getLang() {
   return localStorage.getItem("c2gno.lang") || "ko";
 }
@@ -144,6 +149,15 @@ class WorldMap {
       .translate([this.width / 2, this.height / 1.5]);
 
     this.pathGen = d3.geoPath().projection(this.projection);
+
+    // Create a planar projection to avoid winding order issues with Highcharts TopoJSON
+    const proj = this.projection;
+    this.planarPathGen = d3.geoPath().projection(d3.geoTransform({
+      point: function(x, y) {
+        const p = proj([x, y]);
+        if (p) this.stream.point(p[0], p[1]);
+      }
+    }));
   }
 
   drawGrid() {
@@ -244,6 +258,7 @@ class WorldMap {
       .on("mouseleave", () => this.hideTooltip())
       .on("click", (event, feature) => {
         event.stopPropagation();
+        this.hideTooltip();
 
         const countryId = countryIdFromFeature(feature);
         if (this.selectedCountryId === countryId) {
@@ -366,7 +381,7 @@ class WorldMap {
           const hasExhibition = visitedCityNames.has(regionName);
           return `region-path${hasExhibition ? " region-visited" : ""}`;
         })
-        .attr("d", this.pathGen)
+        .attr("d", this.planarPathGen)
         .style("opacity", 0)
         .on("mouseenter", (event, feature) => this.showRegionHover(event, countryId, feature))
         .on("mousemove", (event) => this.updateTooltipPos(event))
@@ -451,6 +466,11 @@ class WorldMap {
       .on("mouseleave", () => this.scheduleTooltipHide())
       .on("click", (event) => {
         event.stopPropagation();
+        
+        // On touch devices, tapping a pin shouldn't instantly navigate if it's the first tap
+        // (which also triggers mouseenter). Let the user read the tooltip and click the link inside.
+        if (isTouchDevice()) return;
+
         if (group.length === 1) window.location.href = exhibitionUrl(group[0].slug);
       });
 
@@ -512,6 +532,7 @@ class WorldMap {
     this.svg.call(this.zoom);
     this.svg.on("dblclick.zoom", null);
     this.svg.on("click", (event) => {
+      this.hideTooltip();
       if (!event.defaultPrevented && this.selectedCountryId) this.resetView();
     });
   }

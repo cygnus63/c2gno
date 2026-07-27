@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
+import requests
 
 from sqlalchemy.orm import Session
 
@@ -190,6 +191,21 @@ def delete_photo_assets(photo: Photo) -> None:
     delete_media_file(photo.thumb_path)
     original_relative = f"originals/{photo.storage_key}" if photo.storage_key else None
     delete_media_file(original_relative)
+
+def get_korean_city_name(city_en: str) -> str | None:
+    if not city_en:
+        return None
+    try:
+        headers = {"User-Agent": "c2gno-agent/1.0 (contact@example.com)"}
+        url = f"https://nominatim.openstreetmap.org/search?city={city_en}&format=json&accept-language=ko"
+        r = requests.get(url, headers=headers, timeout=5)
+        r.raise_for_status()
+        data = r.json()
+        if data and isinstance(data, list) and len(data) > 0:
+            return data[0].get("name")
+    except Exception as e:
+        logger.warning(f"Failed to fetch Korean city name for {city_en}: {e}")
+    return None
 
 
 def repair_exhibition_cover(exhibition: Exhibition) -> None:

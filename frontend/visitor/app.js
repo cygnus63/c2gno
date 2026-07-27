@@ -313,7 +313,7 @@ function locationForExhibition(exhibition) {
   if (!exhibition.country_id) return "";
   const country = COUNTRY_DATA[exhibition.country_id];
   const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
-  const cityName = state.lang === "ko" ? exhibition.city_ko : exhibition.city_en;
+  const cityName = state.lang === "ko" ? (exhibition.city_ko || exhibition.city_en) : (exhibition.city_en || exhibition.city_ko);
   if (cityName && countryName) return `${cityName}, ${countryName}`;
   return countryName || cityName || "";
 }
@@ -486,6 +486,15 @@ function openLightbox(item, direction) {
 
   lightbox.classList.remove("hidden");
   track("open_lightbox", { exhibition_slug: item.exhibition_slug });
+
+  if (idx > 0) {
+    const pImg = new Image();
+    pImg.src = state.feedItems[idx - 1].photo.webp_url;
+  }
+  if (idx !== -1 && idx < state.feedItems.length - 1) {
+    const nImg = new Image();
+    nImg.src = state.feedItems[idx + 1].photo.webp_url;
+  }
 }
 
 // ── Lightbox Pinch-to-Zoom State ──
@@ -1227,11 +1236,19 @@ function setupGlobalActions() {
 
   // Keyboard: Esc to close, arrow keys to navigate
   document.addEventListener("keydown", (event) => {
+    if (event.repeat) return;
     const lightbox = qs("#lightbox");
     if (!lightbox || lightbox.classList.contains("hidden")) return;
+    
     if (event.key === "Escape") closeLightbox();
-    if (event.key === "ArrowLeft") qs("#lightbox-prev")?.click();
-    if (event.key === "ArrowRight") qs("#lightbox-next")?.click();
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      qs("#lightbox-prev")?.click();
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      qs("#lightbox-next")?.click();
+    }
   });
 
   // Touch Gestures for Lightbox: Swipe + Pinch-to-Zoom + Double-tap

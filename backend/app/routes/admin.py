@@ -49,6 +49,7 @@ from ..services import (
     repair_exhibition_cover,
     serialize_photo,
     serialize_exhibition,
+    get_korean_city_name,
 )
 from ..scheduler import configure_scheduler, load_scheduler_config
 from ..telegram import send_login_alert
@@ -186,6 +187,12 @@ def create_exhibition(
     if "sort_order" not in payload.model_fields_set:
         max_order = db.query(func.coalesce(func.max(Exhibition.sort_order), 0)).scalar()
         data["sort_order"] = max_order + 1
+        
+    if data.get("city_en") and not data.get("city_ko"):
+        ko_name = get_korean_city_name(data["city_en"])
+        if ko_name:
+            data["city_ko"] = ko_name
+            
     exhibition = Exhibition(**data)
     db.add(exhibition)
     try:
@@ -246,9 +253,17 @@ def update_exhibition(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
 
     previous_status = exhibition.status
+    dump = payload.model_dump(exclude_unset=True)
     # Apply fields that were explicitly provided (including None for unsetting)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    for field, value in dump.items():
         setattr(exhibition, field, value)
+        
+    if exhibition.city_en and not exhibition.city_ko:
+        if "city_en" in dump or "city_ko" in dump:
+            ko_name = get_korean_city_name(exhibition.city_en)
+            if ko_name:
+                exhibition.city_ko = ko_name
+                
     if previous_status != exhibition.status and exhibition.status != ExhibitionStatus.HIDDEN and exhibition.published_at is None:
         exhibition.published_at = datetime.now(UTC).replace(tzinfo=None)
 
