@@ -15,7 +15,7 @@ const REGIONAL_GEO_URL = (iso2) =>
   `https://code.highcharts.com/mapdata/countries/${iso2}/${iso2}-all.topo.json`;
 
 const CONTINENTS_CONFIG = {
-  all: { center: [0, 20], scale: 1 },
+  all: { center: [10, 25], scale: 1.5 },
   asia: { center: [90, 30], scale: 2.3 },
   europe: { center: [15, 52], scale: 3.2 },
   africa: { center: [20, 3], scale: 2.2 },
@@ -290,7 +290,10 @@ class WorldMap {
 
   openDeepLinkedExhibition() {
     const targetSlug = new URLSearchParams(window.location.search).get("exhibition");
-    if (!targetSlug) return;
+    if (!targetSlug) {
+      this.focusContinent(DEFAULT_CONTINENT);
+      return;
+    }
 
     const target = this.exhibitionsData.find((exhibition) => exhibition.slug === targetSlug);
     if (!target?.country_id) return;
@@ -541,12 +544,7 @@ class WorldMap {
     this.clearCountryDetail();
     this.hideTooltip();
 
-    this.chips.forEach((chip) => {
-      chip.classList.toggle("active", chip.getAttribute("data-continent") === DEFAULT_CONTINENT);
-    });
-
-    this.svg.transition().duration(ZOOM_DURATION)
-      .call(this.zoom.transform, d3.zoomIdentity);
+    this.focusContinent(DEFAULT_CONTINENT);
   }
 
   clearCountryDetail() {

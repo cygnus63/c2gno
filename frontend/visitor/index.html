@@ -122,6 +122,12 @@
     </button>
     <button class="toggle" id="lang-toggle" type="button">KO / EN</button>
   </div>
+  <script>
+    if (!sessionStorage.getItem("c2gno.intro.played")) {
+      var bc = document.querySelector('.bottom-controls');
+      if (bc) { bc.style.opacity = '0'; bc.style.pointerEvents = 'none'; }
+    }
+  </script>
 
   <!-- Lightbox -->
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">

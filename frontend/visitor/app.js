@@ -280,6 +280,7 @@ function setupIntro() {
     if (bottomControls) {
       bottomControls.style.transition = "opacity 0.6s ease";
       bottomControls.style.opacity = "1";
+      bottomControls.style.pointerEvents = "auto";
     }
     setTimeout(() => overlay.remove(), 900);
   }, 2400); // 2.4s matches the CSS animation duration
