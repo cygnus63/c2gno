@@ -48,23 +48,24 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
 
     # Auto-migrate SQLite schema for exhibitions
+    import logging
+    logger = logging.getLogger(__name__)
     from sqlalchemy import text
+    columns_to_add = [
+        "country_id VARCHAR(3)",
+        "city_ko VARCHAR",
+        "city_en VARCHAR",
+        "latitude FLOAT",
+        "longitude FLOAT",
+    ]
     try:
         with engine.begin() as conn:
-            # Check if column exists by trying to add it
-            try: conn.execute(text("ALTER TABLE exhibitions ADD COLUMN country_id VARCHAR(3)"))
-            except Exception: pass
-            
-            try: conn.execute(text("ALTER TABLE exhibitions ADD COLUMN city_ko VARCHAR"))
-            except Exception: pass
-            
-            try: conn.execute(text("ALTER TABLE exhibitions ADD COLUMN city_en VARCHAR"))
-            except Exception: pass
-            
-            try: conn.execute(text("ALTER TABLE exhibitions ADD COLUMN latitude FLOAT"))
-            except Exception: pass
-            
-            try: conn.execute(text("ALTER TABLE exhibitions ADD COLUMN longitude FLOAT"))
-            except Exception: pass
-    except Exception:
-        pass
+            for col_def in columns_to_add:
+                col_name = col_def.split()[0]
+                try:
+                    conn.execute(text(f"ALTER TABLE exhibitions ADD COLUMN {col_def}"))
+                    logger.info("Added column exhibitions.%s", col_name)
+                except Exception:
+                    pass  # Column already exists
+    except Exception as e:
+        logger.warning("Schema migration check failed: %s", e)

@@ -177,7 +177,7 @@ def list_exhibitions(
 
 
 @router.post("/exhibitions", response_model=ExhibitionRead, status_code=status.HTTP_201_CREATED)
-def create_exhibition(
+async def create_exhibition(
     payload: ExhibitionCreate,
     _: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
@@ -189,7 +189,7 @@ def create_exhibition(
         data["sort_order"] = max_order + 1
         
     if data.get("city_en") and not data.get("city_ko"):
-        ko_name = get_korean_city_name(data["city_en"])
+        ko_name = await get_korean_city_name(data["city_en"])
         if ko_name:
             data["city_ko"] = ko_name
             
@@ -242,7 +242,7 @@ def reorder_exhibitions(
     return [serialize_exhibition(exhibition_map[ex_id]) for ex_id in payload.exhibition_ids if ex_id in exhibition_map]
 
 @router.patch("/exhibitions/{exhibition_id}", response_model=ExhibitionRead)
-def update_exhibition(
+async def update_exhibition(
     exhibition_id: int,
     payload: ExhibitionUpdate,
     _: Admin = Depends(get_current_admin),
@@ -260,7 +260,7 @@ def update_exhibition(
         
     if exhibition.city_en and not exhibition.city_ko:
         if "city_en" in dump or "city_ko" in dump:
-            ko_name = get_korean_city_name(exhibition.city_en)
+            ko_name = await get_korean_city_name(exhibition.city_en)
             if ko_name:
                 exhibition.city_ko = ko_name
                 
@@ -469,7 +469,7 @@ def delete_photo(
 @router.get("/content/public", response_model=SiteContentRead)
 def get_content_public(db: Session = Depends(get_db)):
     """Public endpoint — no auth required — for visitor pages to load site copy."""
-    rows = db.query(SiteContent).order_by(SiteContent.key).all()
+    rows = db.query(SiteContent).filter(~SiteContent.key.startswith("system.")).order_by(SiteContent.key).all()
     return _content_response(rows)
 
 

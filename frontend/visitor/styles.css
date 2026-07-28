@@ -41,9 +41,18 @@
 #feed-grid .photo-item,
 .feed-card,
 .exhibition-card-thumb {
-  background: linear-gradient(90deg, var(--surface-2) 25%, var(--bg) 50%, var(--surface-2) 75%) !important;
-  background-size: 200% 100% !important;
-  animation: shimmer 2s infinite linear !important;
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--bg) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 2s infinite linear;
+}
+
+/* Stop shimmer once image has loaded — saves GPU cycles */
+.carousel-card:has(img.loaded),
+#feed-grid .photo-item:has(img.loaded),
+.feed-card:has(img.loaded),
+.exhibition-card-thumb:has(img.loaded) {
+  background: none;
+  animation: none;
 }
 
 html[data-theme="light"] {
@@ -910,6 +919,16 @@ body[data-page="exhibition"] .exhibition-hero-content .admin-inline-actions .tog
   font-weight: 400;
   letter-spacing: 0.02em;
   line-height: 1.3;
+}
+
+.exhibition-card-location {
+  font-size: 0.85rem;
+  color: var(--ink-2);
+  margin-top: 4px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .exhibition-card-desc {

@@ -1,5 +1,14 @@
 import { COUNTRY_DATA } from "./countries.js";
-import { CITIES_DATA } from "./cities.js";
+
+// cities.js (~9MB) is loaded on-demand only when admin exhibition forms need it
+let _CITIES_DATA = null;
+async function getCitiesData() {
+  if (!_CITIES_DATA) {
+    const mod = await import("./cities.js");
+    _CITIES_DATA = mod.CITIES_DATA;
+  }
+  return _CITIES_DATA;
+}
 
 const ADMIN_TOKEN_KEY = "c2gno.admin.token";
 const copy = {
@@ -125,63 +134,6 @@ function currentCopy() {
   return copy[state.lang];
 }
 
-// Rich gradient palettes for placeholder images
-const GRADIENTS = [
-  ["#0f0c29", "#302b63", "#24243e"],
-  ["#1a1a2e", "#16213e", "#0f3460"],
-  ["#2d1b69", "#11998e", "#38ef7d"],
-  ["#0f2027", "#203a43", "#2c5364"],
-  ["#232526", "#414345", "#6e6e6e"],
-  ["#1c1c1c", "#3d3d3d", "#5a5a5a"],
-  ["#0d0d0d", "#1a1a1a", "#4a4a4a"],
-  ["#141414", "#2e2e2e", "#888888"],
-  ["#0a0a0a", "#1e1e1e", "#3c3c3c"],
-  ["#111111", "#292929", "#555555"],
-  ["#080808", "#181818", "#404040"],
-  ["#0c0c0c", "#222222", "#484848"],
-  ["#050505", "#151515", "#383838"],
-  ["#0e0e0e", "#1f1f1f", "#424242"],
-  ["#090909", "#1c1c1c", "#3a3a3a"],
-];
-
-let _gradientIndex = 0;
-function placeholderImage(label, width = 900, height = 1200) {
-  const palette = GRADIENTS[_gradientIndex % GRADIENTS.length];
-  _gradientIndex++;
-  const [c1, c2, c3] = palette;
-  const isPortrait = height > width;
-  const textY = isPortrait ? "52%" : "50%";
-  const fontSize = Math.max(28, Math.round(Math.min(width, height) * 0.048));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">
-    <defs>
-      <linearGradient id="g${_gradientIndex}" x1="0" x2="1" y1="0" y2="1">
-        <stop offset="0%" stop-color="${c1}" />
-        <stop offset="50%" stop-color="${c2}" />
-        <stop offset="100%" stop-color="${c3}" />
-      </linearGradient>
-      <filter id="noise"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feBlend in="SourceGraphic" mode="multiply" result="blend"/><feComposite in="blend" in2="SourceGraphic" operator="in"/></filter>
-    </defs>
-    <rect width="100%" height="100%" fill="url(#g${_gradientIndex})" />
-    <rect width="100%" height="100%" fill="rgba(0,0,0,0.18)" filter="url(#noise)" />
-    <text x="50%" y="${textY}" fill="rgba(255,255,255,0.82)" font-size="${fontSize}" text-anchor="middle" dominant-baseline="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" letter-spacing="0.04em">${label}</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-const mockPhotoSpecs = [];
-
-function mockFeedItems() {
-  return [];
-}
-
-function mockExhibitions() {
-  return [];
-}
-
-function isStaticPreview() {
-  // Static preview is only when opening the HTML file directly (file:// protocol)
-  return window.location.protocol === "file:";
-}
 
 async function requestJson(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -377,7 +329,7 @@ function renderExhibitions(exhibitions) {
             </span>
             <h3 class="exhibition-card-title">${escapeHtml(titleForExhibition(exhibition))}</h3>
             ${locationForExhibition(exhibition) ? `
-              <div class="exhibition-card-location" style="font-size: 0.85rem; color: var(--ink-2); margin-top: 4px; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+              <div class="exhibition-card-location">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
                 ${escapeHtml(locationForExhibition(exhibition))}
               </div>
@@ -473,7 +425,7 @@ function openLightbox(item, direction) {
   if (!lightbox || !image || !meta) return;
   image.src = item.photo.webp_url;
   image.alt = item.exhibition_title_ko;
-  meta.innerHTML = `<p><a href="/exhibitions/${item.exhibition_slug}">${currentCopy().lightboxLink}</a></p>`;
+  meta.innerHTML = `<p><a href="/exhibitions/${escapeHtml(item.exhibition_slug)}">${escapeHtml(currentCopy().lightboxLink)}</a></p>`;
   
   image.style.animation = '';
   // Reset zoom when navigating
@@ -1469,10 +1421,7 @@ async function init() {
     }
   }
 
-  if (isStaticPreview()) {
-    state.adminToken = "";
-    state.adminIdentity = null;
-  }
+
 
   // Page transition: intercept internal nav links for fade-out effect (Fallback)
   document.addEventListener("click", (e) => {
@@ -1502,12 +1451,13 @@ async function init() {
 init();
 
 // ── Location Dropdown Logic ───────────────────────────────
-function populateCitySelectVisitor(citySelect, countryId, selectedCityEn = "") {
+async function populateCitySelectVisitor(citySelect, countryId, selectedCityEn = "") {
   if (!citySelect) return;
   if (!countryId || !COUNTRY_DATA[countryId]) {
     citySelect.innerHTML = `<option value="">국가를 먼저 선택하세요</option>`;
     return;
   }
+  const CITIES_DATA = await getCitiesData();
   const iso2 = COUNTRY_DATA[countryId].iso2.toUpperCase();
   const cities = CITIES_DATA[iso2] || [];
   citySelect.innerHTML = `<option value="">-- 도시 선택 --</option>` + 

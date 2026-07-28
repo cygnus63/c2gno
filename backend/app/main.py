@@ -93,6 +93,15 @@ def append_background_task(response, task: BackgroundTask) -> None:
     response.background = BackgroundTask(run_tasks)
 
 
+def fire_and_forget(coro):
+    async def wrapped():
+        try:
+            await coro
+        except Exception as e:
+            logging.error(f"Background task failed: {e}")
+    asyncio.create_task(wrapped())
+
+
 @app.middleware("http")
 async def traffic_monitoring_middleware(request: Request, call_next):
     ip = get_client_ip(request)
@@ -107,18 +116,22 @@ async def traffic_monitoring_middleware(request: Request, call_next):
     
     # Check for attack patterns
     if ATTACK_PATH_REGEX.search(path):
-        asyncio.create_task(send_attack_alert(ip, path, "Suspicious path access attempt"))
+        fire_and_forget(send_attack_alert(ip, path, "Suspicious path access attempt"))
 
     now = time.time()
     last_alert = visitor_alert_cache.get(ip, 0)
     if now - last_alert > 300:
         visitor_alert_cache[ip] = now
-        asyncio.create_task(send_visitor_alert(ip, path, user_agent, is_bot))
+        fire_and_forget(send_visitor_alert(ip, path, user_agent, is_bot))
         
         if len(visitor_alert_cache) > 1000:
             for cached_ip, timestamp in list(visitor_alert_cache.items()):
                 if now - timestamp > 300:
                     visitor_alert_cache.pop(cached_ip, None)
+            
+            # Prevent infinite growth if too many requests within 300s
+            if len(visitor_alert_cache) > 1000:
+                visitor_alert_cache.clear()
         
     task = BackgroundTask(log_visitor, ip, path, user_agent, is_bot)
     response = await call_next(request)

@@ -119,7 +119,7 @@ async def send_weekly_report() -> None:
         f"<b>Bot Visits:</b> {bot_visits}\n"
     )
 
-    await send_telegram_message(report_message)
+    await send_telegram_message(report_message, "weekly")
     logger.info("Weekly traffic report sent.")
 
 async def auto_backup_job() -> None:
@@ -127,13 +127,9 @@ async def auto_backup_job() -> None:
     try:
         from .backup_service import create_backup
         import asyncio
-        loop = asyncio.get_event_loop()
-        filename = await loop.run_in_executor(None, create_backup)
+        filename = await asyncio.to_thread(create_backup)
         logger.info(f"Automatic backup created: {filename}")
-        
-        from .telegram import send_telegram_message
         await send_telegram_message(f"✅ <b>Auto Backup Successful</b>\n\nBackup file <code>{filename}</code> has been created successfully.")
     except Exception as e:
         logger.error(f"Error creating automatic backup: {e}")
-        from .telegram import send_telegram_message
         await send_telegram_message(f"❌ <b>Auto Backup Failed</b>\n\nAn error occurred during automatic backup:\n<code>{e}</code>")
