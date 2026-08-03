@@ -72,6 +72,27 @@ class Exhibition(Base):
         cascade="all, delete-orphan",
         foreign_keys="Photo.exhibition_id",
     )
+    locations: Mapped[list["ExhibitionLocation"]] = relationship(
+        back_populates="exhibition",
+        cascade="all, delete-orphan",
+        order_by="ExhibitionLocation.sort_order",
+        lazy="selectin",
+    )
+
+
+class ExhibitionLocation(Base):
+    __tablename__ = "exhibition_locations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exhibition_id: Mapped[int] = mapped_column(ForeignKey("exhibitions.id", ondelete="CASCADE"), index=True)
+    country_id: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    city_ko: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    city_en: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    exhibition: Mapped["Exhibition"] = relationship("Exhibition", back_populates="locations")
 
 
 class Photo(Base):

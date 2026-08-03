@@ -108,10 +108,7 @@ const state = {
 const page = document.body.dataset.page || "";
 let lastScrollY = 0;
 
-// Prevent pinch-to-zoom on iOS devices (except inside lightbox)
-document.addEventListener("gesturestart", (e) => {
-  if (!e.target.closest || !e.target.closest("#lightbox")) e.preventDefault();
-}, { passive: false });
+
 
 function qs(selector) {
   return document.querySelector(selector);
@@ -152,7 +149,12 @@ async function requestJson(path, options = {}) {
     let detail = "Request failed";
     try {
       const payload = await response.json();
-      detail = payload.detail || detail;
+      // Pydantic 422 returns detail as an array of validation errors
+      if (Array.isArray(payload.detail)) {
+        detail = payload.detail.map((e) => e.msg || JSON.stringify(e)).join(" / ");
+      } else {
+        detail = payload.detail || detail;
+      }
     } catch {
       detail = response.statusText || detail;
     }
@@ -263,6 +265,36 @@ function bodyForExhibition(exhibition) {
 }
 
 function locationForExhibition(exhibition) {
+  if (exhibition.locations && exhibition.locations.length > 0) {
+    const total = exhibition.locations.length;
+    if (total === 1) {
+      const loc = exhibition.locations[0];
+      const country = COUNTRY_DATA[loc.country_id];
+      const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
+      const cityName = state.lang === "ko" ? (loc.city_ko || loc.city_en) : (loc.city_en || loc.city_ko);
+      if (cityName && countryName) return `${cityName}, ${countryName}`;
+      return countryName || cityName || "";
+    } else {
+      const cityNames = exhibition.locations.map(loc => {
+        return state.lang === "ko" ? (loc.city_ko || loc.city_en || loc.country_id) : (loc.city_en || loc.city_ko || loc.country_id);
+      }).filter(Boolean);
+
+      if (state.lang === "ko") {
+        if (cityNames.length <= 2) {
+          return `${cityNames.join(", ")} (${cityNames.length}개 도시)`;
+        } else {
+          return `${cityNames.slice(0, 2).join(", ")} 등 ${cityNames.length}개 도시`;
+        }
+      } else {
+        if (cityNames.length <= 2) {
+          return `${cityNames.join(", ")} (${cityNames.length} cities)`;
+        } else {
+          return `${cityNames.slice(0, 2).join(", ")} and ${cityNames.length - 2} other ${cityNames.length - 2 > 1 ? "cities" : "city"}`;
+        }
+      }
+    }
+  }
+
   if (!exhibition.country_id) return "";
   const country = COUNTRY_DATA[exhibition.country_id];
   const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
@@ -543,7 +575,7 @@ function renderFeed(items, replace = false) {
     const title = escapeHtml(state.lang === "ko" ? item.exhibition_title_ko : item.exhibition_title_en);
     card.innerHTML = `
       ${buildPhotoActions(item.photo.id)}
-      <img src="${escapeHtml(item.photo.thumb_url || item.photo.webp_url)}" alt="${escapeHtml(title)}" />
+      <img src="${escapeHtml(item.photo.thumb_url || item.photo.webp_url)}" alt="${escapeHtml(title)}" onerror="this.closest('.photo-item').style.display='none'" />
       <div class="photo-overlay">
         <span class="photo-title">${title}</span>
       </div>
@@ -599,24 +631,31 @@ async function loadPublicExhibitions() {
 }
 
 async function loadFeed(reset = false) {
-  if (!qs("#feed-grid")) return;
+  const grid = qs("#feed-grid");
+  if (!grid) return;
   if (reset) {
     state.cursor = null;
     state.exhausted = false;
     state.loading = false;
     state.feedItems = [];
     renderFeed([], true);
+    // Remove any existing empty state
+    grid.querySelector(".feed-empty-state")?.remove();
   }
   if (state.loading || state.exhausted) return;
   state.loading = true;
   const cursor = state.cursor ? `?cursor=${state.cursor}` : "";
-  const payload = await requestJson(`/api/public/feed${cursor}`).catch(() => ({
-    items: [],
-    next_cursor: null,
-  }));
+  let payload = { items: [], next_cursor: null };
+  let fetchError = false;
+  try {
+    payload = await requestJson(`/api/public/feed${cursor}`);
+  } catch {
+    fetchError = true;
+    payload = { items: [], next_cursor: null };
+  }
   // Deduplicate by photo id to prevent double-render on observer re-trigger
   const existingIds = new Set(state.feedItems.map((i) => i.photo.id));
-  const newItems = payload.items.filter((i) => !existingIds.has(i.photo.id));
+  const newItems = (payload.items || []).filter((i) => !existingIds.has(i.photo.id));
   state.feedItems = [...state.feedItems, ...newItems];
   if (newItems.length) renderFeed(newItems);
   // Carousel is handled separately on home page; only update here for non-home pages
@@ -626,6 +665,18 @@ async function loadFeed(reset = false) {
   state.loading = false;
   const sentinel = qs("#feed-sentinel");
   if (sentinel) sentinel.style.display = state.exhausted ? "none" : "block";
+
+  // Show empty state only after the first batch completes with no items
+  if (state.exhausted && state.feedItems.length === 0 && !grid.querySelector(".feed-empty-state")) {
+    const msg = fetchError
+      ? (state.lang === "ko" ? "네트워크 오류가 발생했습니다. 다시 시도해주세요." : "A network error occurred. Please try again.")
+      : (state.lang === "ko" ? "아직 업로드된 사진이 없습니다." : "No photos yet.");
+    const empty = document.createElement("p");
+    empty.className = "feed-empty-state";
+    empty.style.cssText = "color:var(--muted);padding:48px 0;text-align:center;font-size:15px;grid-column:1/-1;";
+    empty.textContent = msg;
+    grid.appendChild(empty);
+  }
 }
 
 function setupFeedObserver() {
@@ -805,38 +856,21 @@ function exhibitionFormHtml(exhibition) {
           <label class="admin-field-label">Sort Order</label>
           <input class="admin-field-input" name="sort_order" type="number" min="0" value="${escapeHtml(String(current.sort_order))}" placeholder="${state.lang === 'ko' ? '자동' : 'Auto'}" required />
         </div>
-        <div class="admin-field">
-          <label class="admin-field-label">Country</label>
-          <select class="admin-field-input" name="country_id">
-            <option value="">-- Select Country --</option>
-            ${Object.keys(COUNTRY_DATA).sort((a,b) => COUNTRY_DATA[a].nameEn.localeCompare(COUNTRY_DATA[b].nameEn)).map(id => {
-              const c = COUNTRY_DATA[id];
-              const selected = current.country_id === id ? "selected" : "";
-              return `<option value="${id}" ${selected}>${c.nameEn} (${c.nameKo})</option>`;
-            }).join("")}
-          </select>
-        </div>
       </div>
-      <div class="admin-form-row triple">
-        <div class="admin-field">
-          <label class="admin-field-label">City (KO)</label>
-          <input class="admin-field-input" name="city_ko" value="${escapeHtml(current.city_ko || "")}" placeholder="서울" />
+      <div id="visitor-locations-section" class="admin-field" style="grid-column: 1 / -1; margin-bottom: 8px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <label class="admin-field-label" style="margin: 0; display: inline-flex; align-items: center; gap: 6px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+            <span>LOCATIONS (전시 위치 목록)</span>
+          </label>
+          <button type="button" id="btn-add-visitor-location" class="admin-mini-button" style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; padding: 6px 12px; border-radius: 6px;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg>
+            <span>${state.lang === 'ko' ? '장소 추가' : 'Add Location'}</span>
+          </button>
         </div>
-        <div class="admin-field">
-          <label class="admin-field-label">City (EN)</label>
-          <select class="admin-field-input" name="city_en" data-initial="${escapeHtml(current.city_en || "")}">
-            <option value="">국가를 먼저 선택하세요</option>
-          </select>
-        </div>
-      </div>
-      <div class="admin-form-row triple">
-        <div class="admin-field">
-          <label class="admin-field-label">Latitude</label>
-          <input class="admin-field-input" name="latitude" type="number" step="any" value="${current.latitude || ""}" placeholder="37.5665" />
-        </div>
-        <div class="admin-field">
-          <label class="admin-field-label">Longitude</label>
-          <input class="admin-field-input" name="longitude" type="number" step="any" value="${current.longitude || ""}" placeholder="126.9780" />
+        <div id="visitor-locations-container" style="display: flex; flex-direction: column; gap: 10px;"></div>
+        <div style="font-size: 0.78rem; color: var(--muted); margin-top: 6px;">
+          * ${state.lang === 'ko' ? '여러 도시를 지정할 수 있으며 지도에 각 위치 마커가 생성됩니다.' : 'You can specify multiple cities; pins will be rendered on the map.'}
         </div>
       </div>
       <div class="admin-form-row">
@@ -954,6 +988,24 @@ function openLoginModal() {
 
 function openExhibitionModal(exhibition) {
   openAdminModal(exhibition ? "Edit Exhibition" : "Create Exhibition", exhibitionFormHtml(exhibition));
+  const container = document.getElementById("visitor-locations-container");
+  const btnAdd = document.getElementById("btn-add-visitor-location");
+
+  if (container) {
+    const initialLocs = (exhibition && exhibition.locations && exhibition.locations.length > 0)
+      ? exhibition.locations
+      : (exhibition ? [{ country_id: exhibition.country_id, city_ko: exhibition.city_ko, city_en: exhibition.city_en, latitude: exhibition.latitude, longitude: exhibition.longitude }] : [{}]);
+
+    initialLocs.forEach(loc => {
+      container.appendChild(createVisitorLocationRowElement(loc));
+    });
+
+    if (btnAdd) {
+      btnAdd.addEventListener("click", () => {
+        container.appendChild(createVisitorLocationRowElement({}));
+      });
+    }
+  }
 }
 
 async function openUploadModal(preselectedExhibitionId) {
@@ -986,16 +1038,11 @@ async function submitExhibitionForm(form) {
   } else {
     delete payload.sort_order;
   }
-  
-  if (payload.latitude) payload.latitude = parseFloat(payload.latitude);
-  else payload.latitude = null;
-  
-  if (payload.longitude) payload.longitude = parseFloat(payload.longitude);
-  else payload.longitude = null;
 
-  if (!payload.country_id) payload.country_id = null;
-  if (!payload.city_ko) payload.city_ko = null;
-  if (!payload.city_en) payload.city_en = null;
+  const locContainer = document.getElementById("visitor-locations-container");
+  if (locContainer) {
+    payload.locations = collectLocationsFromVisitorContainer(locContainer);
+  }
 
   payload.show_in_gallery = payload.show_in_gallery === "true";
   const exhibitionId = form.dataset.exhibitionId;
@@ -1128,9 +1175,22 @@ function setupHamburger() {
 
   btn.addEventListener("click", toggleMenu);
 
-  // Close when a nav link is clicked
+  // Close when a nav link is clicked, unless it's navigating to another page
   nav.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", closeMenu);
+    link.addEventListener("click", (e) => {
+      const href = link.getAttribute("href");
+      // Close menu immediately only if it's an anchor link on the same page
+      if (href && href.startsWith("#")) {
+        closeMenu();
+      }
+    });
+  });
+
+  // Ensure menu is closed if page is restored from bfcache (e.g. iOS swipe back)
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted && document.body.classList.contains("nav-open")) {
+      closeMenu();
+    }
   });
 
   // Close on Escape key
@@ -1331,6 +1391,10 @@ function setupGlobalActions() {
       } else if (button.classList.contains("js-admin-refresh")) {
         await refreshAdminViews();
       } else if (button.classList.contains("js-admin-logout")) {
+        try {
+          // Server-side: expire the HttpOnly cookie
+          await fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin" });
+        } catch { /* ignore network errors on logout */ }
         state.adminToken = "";
         state.adminIdentity = null;
         state.adminExhibitions = [];
@@ -1467,34 +1531,117 @@ async function populateCitySelectVisitor(citySelect, countryId, selectedCityEn =
     }).join("");
 }
 
-function setupLocationDropdownsVisitor(formElement, initialCountryId = "", initialCityEn = "") {
-  const countrySelect = formElement.querySelector('[name="country_id"]');
-  const citySelect = formElement.querySelector('[name="city_en"]');
-  const cityKoInput = formElement.querySelector('[name="city_ko"]');
-  const latInput = formElement.querySelector('[name="latitude"]');
-  const lngInput = formElement.querySelector('[name="longitude"]');
+function createVisitorLocationRowElement(loc = {}) {
+  const row = document.createElement("div");
+  row.className = "visitor-loc-row";
 
-  if (!countrySelect || !citySelect) return;
+  const countryId = loc.country_id || "";
+  const cityKo = loc.city_ko || "";
+  const cityEn = loc.city_en || "";
+  const lat = loc.latitude !== null && loc.latitude !== undefined ? loc.latitude : "";
+  const lng = loc.longitude !== null && loc.longitude !== undefined ? loc.longitude : "";
 
-  if (initialCountryId) {
-    populateCitySelectVisitor(citySelect, initialCountryId, initialCityEn);
+  const countryOptions = Object.keys(COUNTRY_DATA)
+    .sort((a,b) => COUNTRY_DATA[a].nameEn.localeCompare(COUNTRY_DATA[b].nameEn))
+    .map(id => {
+      const c = COUNTRY_DATA[id];
+      const selected = countryId === id ? "selected" : "";
+      return `<option value="${id}" ${selected}>${c.nameEn} (${c.nameKo})</option>`;
+    }).join("");
+
+  row.innerHTML = `
+    <div class="visitor-loc-header">
+      <span class="visitor-loc-tag">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+        <span>Location</span>
+      </span>
+      <button type="button" class="btn-remove-vloc location-btn-remove" title="Delete Location" aria-label="Delete Location">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
+        <span>Delete</span>
+      </button>
+    </div>
+    <div class="visitor-loc-fields">
+      <div>
+        <label>Country</label>
+        <select class="vloc-country-id">
+          <option value="">-- Country --</option>
+          ${countryOptions}
+        </select>
+      </div>
+      <div>
+        <label>City (EN)</label>
+        <select class="vloc-city-en">
+          <option value="">Select country first</option>
+        </select>
+      </div>
+      <div>
+        <label>City (KO)</label>
+        <input type="text" class="vloc-city-ko" value="${escapeHtml(cityKo)}" placeholder="서울" />
+      </div>
+      <div>
+        <label>Lat</label>
+        <input type="number" step="any" class="vloc-latitude" value="${lat}" placeholder="37.5665" />
+      </div>
+      <div>
+        <label>Lng</label>
+        <input type="number" step="any" class="vloc-longitude" value="${lng}" placeholder="126.9780" />
+      </div>
+    </div>
+  `;
+
+  const countrySelect = row.querySelector(".vloc-country-id");
+  const citySelect = row.querySelector(".vloc-city-en");
+  const latInput = row.querySelector(".vloc-latitude");
+  const lngInput = row.querySelector(".vloc-longitude");
+
+  if (countryId) {
+    populateCitySelectVisitor(citySelect, countryId, cityEn);
   }
 
-  countrySelect.addEventListener("change", () => {
-    populateCitySelectVisitor(citySelect, countrySelect.value);
-    if (latInput && lngInput) {
-      latInput.value = "";
-      lngInput.value = "";
-    }
+  countrySelect.addEventListener("change", async () => {
+    await populateCitySelectVisitor(citySelect, countrySelect.value);
+    latInput.value = "";
+    lngInput.value = "";
   });
 
   citySelect.addEventListener("change", () => {
-    const selectedOption = citySelect.options[citySelect.selectedIndex];
-    if (selectedOption && selectedOption.value) {
-      if (latInput && lngInput) {
-        latInput.value = selectedOption.dataset.lat;
-        lngInput.value = selectedOption.dataset.lng;
-      }
+    const opt = citySelect.options[citySelect.selectedIndex];
+    if (opt && opt.value) {
+      if (opt.dataset.lat) latInput.value = opt.dataset.lat;
+      if (opt.dataset.lng) lngInput.value = opt.dataset.lng;
     }
   });
+
+  row.querySelector(".btn-remove-vloc").addEventListener("click", () => {
+    row.remove();
+  });
+
+  return row;
+}
+
+function collectLocationsFromVisitorContainer(container) {
+  if (!container) return [];
+  const rows = container.querySelectorAll(".visitor-loc-row");
+  const locations = [];
+  rows.forEach((row, idx) => {
+    const country_id = row.querySelector(".vloc-country-id")?.value || null;
+    const city_en = row.querySelector(".vloc-city-en")?.value || null;
+    const city_ko = row.querySelector(".vloc-city-ko")?.value || null;
+    const latVal = row.querySelector(".vloc-latitude")?.value;
+    const lngVal = row.querySelector(".vloc-longitude")?.value;
+    const latitude = latVal ? parseFloat(latVal) : null;
+    const longitude = lngVal ? parseFloat(lngVal) : null;
+
+    if (country_id || city_en || city_ko || latitude !== null || longitude !== null) {
+      locations.push({
+        country_id,
+        city_en,
+        city_ko,
+        latitude,
+        longitude,
+        sort_order: idx
+      });
+    }
+  });
+  return locations;
 }

@@ -159,7 +159,7 @@ def render_exhibition_html(slug: str, request: Request) -> HTMLResponse:
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>{html_title}</title>
     <meta name="description" content="{html_desc}" />
     <meta property="og:title" content="{html_title}" />

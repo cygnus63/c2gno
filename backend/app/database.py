@@ -67,5 +67,33 @@ def init_db() -> None:
                     logger.info("Added column exhibitions.%s", col_name)
                 except Exception:
                     pass  # Column already exists
+
+            # Auto-migrate legacy exhibition locations to exhibition_locations table
+            try:
+                legacy_rows = conn.execute(text("""
+                    SELECT id, country_id, city_ko, city_en, latitude, longitude
+                    FROM exhibitions
+                    WHERE (country_id IS NOT NULL OR city_en IS NOT NULL OR city_ko IS NOT NULL)
+                      AND id NOT IN (SELECT exhibition_id FROM exhibition_locations)
+                """)).fetchall()
+                for row in legacy_rows:
+                    conn.execute(
+                        text("""
+                            INSERT INTO exhibition_locations (exhibition_id, country_id, city_ko, city_en, latitude, longitude, sort_order)
+                            VALUES (:ex_id, :country_id, :city_ko, :city_en, :latitude, :longitude, 0)
+                        """),
+                        {
+                            "ex_id": row[0],
+                            "country_id": row[1],
+                            "city_ko": row[2],
+                            "city_en": row[3],
+                            "latitude": row[4],
+                            "longitude": row[5],
+                        },
+                    )
+                if legacy_rows:
+                    logger.info("Migrated %d legacy exhibition locations to exhibition_locations table.", len(legacy_rows))
+            except Exception as e:
+                logger.warning("Legacy locations data migration failed: %s", e)
     except Exception as e:
         logger.warning("Schema migration check failed: %s", e)

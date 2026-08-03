@@ -22,6 +22,27 @@ class AdminIdentity(BaseModel):
     email: str
 
 
+class ExhibitionLocationCreate(BaseModel):
+    country_id: str | None = None
+    city_ko: str | None = None
+    city_en: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    sort_order: int = 0
+
+
+class ExhibitionLocationRead(BaseModel):
+    id: int
+    country_id: str | None = None
+    city_ko: str | None = None
+    city_en: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    sort_order: int = 0
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class ExhibitionCreate(BaseModel):
     title_ko: str
     title_en: str
@@ -36,6 +57,7 @@ class ExhibitionCreate(BaseModel):
     city_en: str | None = None
     latitude: float | None = None
     longitude: float | None = None
+    locations: list[ExhibitionLocationCreate] | None = None
 
 
 class ExhibitionUpdate(BaseModel):
@@ -54,6 +76,7 @@ class ExhibitionUpdate(BaseModel):
     city_en: str | None = None
     latitude: float | None = None
     longitude: float | None = None
+    locations: list[ExhibitionLocationCreate] | None = None
 
 
 class ExhibitionStatusUpdate(BaseModel):
@@ -113,6 +136,7 @@ class ExhibitionRead(BaseModel):
     city_en: str | None = None
     latitude: float | None = None
     longitude: float | None = None
+    locations: list[ExhibitionLocationRead] = Field(default_factory=list)
     photos: list[PhotoRead] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)

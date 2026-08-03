@@ -1,6 +1,15 @@
 import "./app.js";
 import { COUNTRY_DATA } from "./countries.js";
-import { CITIES_DATA } from "./cities.js";
+
+// cities.js (~9MB) is loaded lazily only when coordinate fallback is needed
+let _CITIES_DATA = null;
+async function getCitiesData() {
+  if (!_CITIES_DATA) {
+    const mod = await import("./cities.js");
+    _CITIES_DATA = mod.CITIES_DATA;
+  }
+  return _CITIES_DATA;
+}
 
 /**
  * c2gno - World Map
@@ -193,21 +202,42 @@ class WorldMap {
       const list = await res.json();
       const exhibitions = Array.isArray(list) ? list : [];
 
-      this.exhibitionsData = exhibitions.map((exhibition) =>
-        this.normalizeExhibition(exhibition)
+      const unnormalizedList = [];
+      for (const exhibition of exhibitions) {
+        if (exhibition.locations && exhibition.locations.length > 0) {
+          for (const loc of exhibition.locations) {
+            unnormalizedList.push({
+              ...exhibition,
+              country_id: loc.country_id || exhibition.country_id,
+              city_ko: loc.city_ko || exhibition.city_ko,
+              city_en: loc.city_en || exhibition.city_en,
+              latitude: loc.latitude !== null ? loc.latitude : exhibition.latitude,
+              longitude: loc.longitude !== null ? loc.longitude : exhibition.longitude,
+              location_id: loc.id,
+            });
+          }
+        } else {
+          unnormalizedList.push(exhibition);
+        }
+      }
+
+      // Normalize exhibitions; for those without coordinates, try async city lookup
+      this.exhibitionsData = await Promise.all(
+        unnormalizedList.map((exhibition) => this.normalizeExhibition(exhibition))
       );
     } catch (err) {
       console.error("Failed to fetch exhibitions", err);
     }
   }
 
-  normalizeExhibition(exhibition) {
+  async normalizeExhibition(exhibition) {
     const countryId = normalizeCountryId(exhibition.country_id);
     let lat = toCoordinate(exhibition.latitude);
     let lng = toCoordinate(exhibition.longitude);
 
     if (!hasUsableCoordinates(lat, lng)) {
-      const fallback = this.findCityCoordinates(countryId, exhibition.city_en);
+      // Lazy-load cities.js only when coordinate fallback is actually needed
+      const fallback = await this.findCityCoordinatesAsync(countryId, exhibition.city_en);
       lat = fallback?.lat ?? null;
       lng = fallback?.lng ?? null;
     }
@@ -225,8 +255,16 @@ class WorldMap {
   findCityCoordinates(countryId, cityName) {
     const country = COUNTRY_DATA[countryId];
     if (!country?.iso2 || !cityName) return null;
+    // Return a placeholder; actual lookup is done asynchronously below
+    return null;
+  }
 
-    const cities = CITIES_DATA[country.iso2.toUpperCase()] || [];
+  async findCityCoordinatesAsync(countryId, cityName) {
+    const country = COUNTRY_DATA[countryId];
+    if (!country?.iso2 || !cityName) return null;
+
+    const citiesData = await getCitiesData();
+    const cities = citiesData[country.iso2.toUpperCase()] || [];
     const targetName = normalizeName(cityName);
     const match = cities.find((city) => normalizeName(city.name) === targetName);
 

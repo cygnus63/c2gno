@@ -167,3 +167,46 @@ def test_multi_photo_upload_and_delete(client):
 
     exhibition_after_delete = client.get(f"/api/admin/exhibitions/{exhibition_id}", headers=headers)
     assert len(exhibition_after_delete.json()["photos"]) == 1
+
+
+def test_multi_location_exhibition(client):
+    headers = auth_headers(client)
+    create = client.post(
+        "/api/admin/exhibitions",
+        headers=headers,
+        json={
+            "title_ko": "아시아 투어",
+            "title_en": "Asia Tour",
+            "description_ko": "서울, 부산, 도쿄 투어",
+            "description_en": "Touring Seoul, Busan, Tokyo",
+            "slug": "asia-tour",
+            "status": "ACTIVE",
+            "locations": [
+                {"country_id": "KOR", "city_ko": "서울", "city_en": "Seoul", "latitude": 37.5665, "longitude": 126.9780, "sort_order": 0},
+                {"country_id": "KOR", "city_ko": "부산", "city_en": "Busan", "latitude": 35.1796, "longitude": 129.0756, "sort_order": 1},
+                {"country_id": "JPN", "city_ko": "도쿄", "city_en": "Tokyo", "latitude": 35.6762, "longitude": 139.6503, "sort_order": 2},
+            ]
+        },
+    )
+    assert create.status_code == 201
+    data = create.json()
+    assert len(data["locations"]) == 3
+    assert data["country_id"] == "KOR"
+    assert data["city_ko"] == "서울"
+    assert data["city_en"] == "Seoul"
+
+    ex_id = data["id"]
+    update = client.patch(
+        f"/api/admin/exhibitions/{ex_id}",
+        headers=headers,
+        json={
+            "locations": [
+                {"country_id": "KOR", "city_ko": "서울", "city_en": "Seoul", "latitude": 37.5665, "longitude": 126.9780, "sort_order": 0},
+                {"country_id": "KOR", "city_ko": "제주", "city_en": "Jeju", "latitude": 33.4996, "longitude": 126.5312, "sort_order": 1},
+            ]
+        }
+    )
+    assert update.status_code == 200
+    updated_data = update.json()
+    assert len(updated_data["locations"]) == 2
+    assert updated_data["locations"][1]["city_ko"] == "제주"

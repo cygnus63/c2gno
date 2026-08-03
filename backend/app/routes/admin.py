@@ -26,7 +26,7 @@ from ..config import get_settings
 from ..database import get_db
 from ..deps import get_current_admin
 from ..limiter import get_client_ip, limiter
-from ..models import Admin, Exhibition, ExhibitionStatus, Photo, ProcessingStatus, SiteContent
+from ..models import Admin, Exhibition, ExhibitionLocation, ExhibitionStatus, Photo, ProcessingStatus, SiteContent
 from ..schemas import (
     AdminIdentity,
     ExhibitionCreate,
@@ -183,17 +183,44 @@ async def create_exhibition(
     db: Session = Depends(get_db),
 ):
     data = payload.model_dump()
+    locations_data = data.pop("locations", None)
     # sort_order가 명시되지 않았으면 현재 최대값 + 1로 자동 계산
     if "sort_order" not in payload.model_fields_set:
         max_order = db.query(func.coalesce(func.max(Exhibition.sort_order), 0)).scalar()
         data["sort_order"] = max_order + 1
-        
-    if data.get("city_en") and not data.get("city_ko"):
+
+    loc_objs = []
+    if locations_data and len(locations_data) > 0:
+        for idx, loc in enumerate(locations_data):
+            if loc.get("city_en") and not loc.get("city_ko"):
+                ko_name = await get_korean_city_name(loc["city_en"])
+                if ko_name:
+                    loc["city_ko"] = ko_name
+            loc["sort_order"] = idx
+            loc_objs.append(ExhibitionLocation(**loc))
+        data["country_id"] = loc_objs[0].country_id
+        data["city_ko"] = loc_objs[0].city_ko
+        data["city_en"] = loc_objs[0].city_en
+        data["latitude"] = loc_objs[0].latitude
+        data["longitude"] = loc_objs[0].longitude
+    elif data.get("city_en") and not data.get("city_ko"):
         ko_name = await get_korean_city_name(data["city_en"])
         if ko_name:
             data["city_ko"] = ko_name
-            
+
     exhibition = Exhibition(**data)
+    if loc_objs:
+        exhibition.locations = loc_objs
+    elif data.get("country_id") or data.get("city_en") or data.get("city_ko"):
+        exhibition.locations = [ExhibitionLocation(
+            country_id=data.get("country_id"),
+            city_ko=data.get("city_ko"),
+            city_en=data.get("city_en"),
+            latitude=data.get("latitude"),
+            longitude=data.get("longitude"),
+            sort_order=0,
+        )]
+
     db.add(exhibition)
     try:
         db.commit()
@@ -254,16 +281,55 @@ async def update_exhibition(
 
     previous_status = exhibition.status
     dump = payload.model_dump(exclude_unset=True)
-    # Apply fields that were explicitly provided (including None for unsetting)
+    locations_data = dump.pop("locations", None)
+
     for field, value in dump.items():
         setattr(exhibition, field, value)
-        
-    if exhibition.city_en and not exhibition.city_ko:
-        if "city_en" in dump or "city_ko" in dump:
+
+    if locations_data is not None:
+        exhibition.locations.clear()
+        new_locs = []
+        for idx, loc in enumerate(locations_data):
+            if loc.get("city_en") and not loc.get("city_ko"):
+                ko_name = await get_korean_city_name(loc["city_en"])
+                if ko_name:
+                    loc["city_ko"] = ko_name
+            loc["sort_order"] = idx
+            new_locs.append(ExhibitionLocation(**loc))
+        exhibition.locations = new_locs
+        if new_locs:
+            exhibition.country_id = new_locs[0].country_id
+            exhibition.city_ko = new_locs[0].city_ko
+            exhibition.city_en = new_locs[0].city_en
+            exhibition.latitude = new_locs[0].latitude
+            exhibition.longitude = new_locs[0].longitude
+        else:
+            exhibition.country_id = None
+            exhibition.city_ko = None
+            exhibition.city_en = None
+            exhibition.latitude = None
+            exhibition.longitude = None
+    elif "city_en" in dump or "city_ko" in dump or "country_id" in dump or "latitude" in dump or "longitude" in dump:
+        if exhibition.city_en and not exhibition.city_ko and ("city_en" in dump or "city_ko" in dump):
             ko_name = await get_korean_city_name(exhibition.city_en)
             if ko_name:
                 exhibition.city_ko = ko_name
-                
+        if exhibition.locations:
+            exhibition.locations[0].country_id = exhibition.country_id
+            exhibition.locations[0].city_ko = exhibition.city_ko
+            exhibition.locations[0].city_en = exhibition.city_en
+            exhibition.locations[0].latitude = exhibition.latitude
+            exhibition.locations[0].longitude = exhibition.longitude
+        elif exhibition.country_id or exhibition.city_en or exhibition.city_ko:
+            exhibition.locations = [ExhibitionLocation(
+                country_id=exhibition.country_id,
+                city_ko=exhibition.city_ko,
+                city_en=exhibition.city_en,
+                latitude=exhibition.latitude,
+                longitude=exhibition.longitude,
+                sort_order=0,
+            )]
+
     if previous_status != exhibition.status and exhibition.status != ExhibitionStatus.HIDDEN and exhibition.published_at is None:
         exhibition.published_at = datetime.now(UTC).replace(tzinfo=None)
 

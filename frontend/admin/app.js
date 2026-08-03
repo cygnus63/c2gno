@@ -1,5 +1,14 @@
 import { COUNTRY_DATA } from "./countries.js";
-import { CITIES_DATA } from "./cities.js";
+
+// cities.js (~9MB) is loaded lazily only when city dropdown is first opened
+let _CITIES_DATA = null;
+async function getCitiesData() {
+  if (!_CITIES_DATA) {
+    const mod = await import("./cities.js");
+    _CITIES_DATA = mod.CITIES_DATA;
+  }
+  return _CITIES_DATA;
+}
 
 // ── DOM refs ─────────────────────────────────────────────
 const authPanel      = document.querySelector("#auth-panel");
@@ -40,7 +49,14 @@ async function api(path, options = {}) {
       throw new Error("로그인이 만료되었습니다.");
     }
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.detail || "요청에 실패했습니다.");
+    // Pydantic 422 returns detail as an array of validation errors
+    let msg;
+    if (Array.isArray(payload.detail)) {
+      msg = payload.detail.map((e) => e.msg || JSON.stringify(e)).join(" / ");
+    } else {
+      msg = payload.detail || "요청에 실패했습니다.";
+    }
+    throw new Error(msg);
   }
   if (response.status === 204) return null;
   return response.json();
@@ -566,32 +582,18 @@ function openEditModal(exhibition) {
           정렬 순서
           <input name="sort_order" type="number" min="0" value="${exhibition.sort_order}" />
         </label>
-        <label>
-          국가 코드
-          <select name="country_id">
-            <option value="">-- 국가 선택 --</option>
-          </select>
-        </label>
-        <label>
-          도시 한글명 (선택)
-          <input type="text" name="city_ko" value="${escapeHtml(exhibition.city_ko)}" placeholder="서울" />
-        </label>
-        <label>
-          도시 선택 (City)
-          <select name="city_en">
-            <option value="">국가를 먼저 선택하세요</option>
-          </select>
-        </label>
-        <label>
-          위도 (Latitude)
-          <input type="number" step="any" name="latitude" value="${exhibition.latitude !== null ? exhibition.latitude : ''}" placeholder="37.5665" />
-        </label>
-        <label>
-          경도 (Longitude)
-          <input type="number" step="any" name="longitude" value="${exhibition.longitude !== null ? exhibition.longitude : ''}" placeholder="126.9780" />
-        </label>
-        <div style="grid-column: 1 / -1; font-size: 0.85rem; color: var(--ink-3); margin-top: -10px; margin-bottom: 10px;">
-          * 위치 정보를 입력하면 지도에 핀포인트가 표시됩니다. 정확한 핀포인트를 원치 않으면 위도/경도를 비워두세요 (도시 중심점으로 표시됨).
+        <div class="location-manage-section">
+          <div class="location-manage-header">
+            <span class="location-manage-title">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+              <span>전시 위치 목록 (Locations)</span>
+            </span>
+            <button type="button" id="btn-add-edit-location" class="btn-add-location-row">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg>
+              <span>장소 추가</span>
+            </button>
+          </div>
+          <div id="edit-locations-container"></div>
         </div>
         <label class="wide">
           한글 설명
@@ -614,10 +616,20 @@ function openEditModal(exhibition) {
   modal.classList.remove("hidden");
 
   const editForm = document.querySelector("#edit-form");
-  const countrySelect = editForm.querySelector('[name="country_id"]');
-  populateCountrySelect(countrySelect, exhibition.country_id);
-  populateCitySelect(editForm.querySelector('[name="city_en"]'), exhibition.country_id, exhibition.city_en);
-  setupLocationDropdowns(editForm);
+  const editLocContainer = editForm.querySelector("#edit-locations-container");
+  const initialLocs = (exhibition.locations && exhibition.locations.length > 0)
+    ? exhibition.locations
+    : [{ country_id: exhibition.country_id, city_ko: exhibition.city_ko, city_en: exhibition.city_en, latitude: exhibition.latitude, longitude: exhibition.longitude }];
+
+  initialLocs.forEach((loc) => {
+    editLocContainer.appendChild(createLocationRowElement(loc));
+  });
+  updateLocationIndexes(editLocContainer);
+
+  document.querySelector("#btn-add-edit-location").addEventListener("click", () => {
+    editLocContainer.appendChild(createLocationRowElement({}));
+    updateLocationIndexes(editLocContainer);
+  });
 
   document.querySelector("#edit-modal-close").addEventListener("click", () => modal.remove());
   modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
@@ -628,13 +640,8 @@ function openEditModal(exhibition) {
     const payload = Object.fromEntries(fd.entries());
     payload.sort_order = Number(payload.sort_order || 0);
     payload.show_in_gallery = payload.show_in_gallery === "true";
-    if (payload.latitude) payload.latitude = parseFloat(payload.latitude);
-    else payload.latitude = null;
-    if (payload.longitude) payload.longitude = parseFloat(payload.longitude);
-    else payload.longitude = null;
-    if (!payload.country_id) payload.country_id = null;
-    if (!payload.city_ko) payload.city_ko = null;
-    if (!payload.city_en) payload.city_en = null;
+    payload.locations = collectLocationsFromContainer(editLocContainer);
+
     try {
       await api(`/api/admin/exhibitions/${e.target.dataset.id}`, {
         method: "PATCH",
@@ -788,32 +795,35 @@ document.querySelectorAll(".admin-tab").forEach((tab) => {
 // ── Event listeners ───────────────────────────────────────
 loginForm?.addEventListener("submit", async (e) => {
   e.preventDefault();
+  const submitBtn = loginForm.querySelector('[type="submit"]');
   const fd = new FormData(loginForm);
   if (authStatus) { authStatus.textContent = "로그인 중..."; authStatus.className = "status-msg"; }
+  if (submitBtn) submitBtn.disabled = true;
   try {
     await login(fd.get("email"), fd.get("password"));
     if (authStatus) authStatus.textContent = "";
     await ensureSession();
   } catch (err) {
     if (authStatus) { authStatus.textContent = err.message; authStatus.className = "status-msg error"; }
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
 exhibitionForm?.addEventListener("submit", async (e) => {
   e.preventDefault();
+  const submitBtn = exhibitionForm.querySelector('[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
   const fd = new FormData(exhibitionForm);
   const payload = Object.fromEntries(fd.entries());
   payload.sort_order = payload.sort_order ? Number(payload.sort_order) : undefined;
   if (payload.sort_order === undefined) delete payload.sort_order;
   if (payload.show_in_gallery) payload.show_in_gallery = payload.show_in_gallery === "true";
   
-  if (payload.latitude) payload.latitude = parseFloat(payload.latitude);
-  else payload.latitude = null;
-  if (payload.longitude) payload.longitude = parseFloat(payload.longitude);
-  else payload.longitude = null;
-  if (!payload.country_id) payload.country_id = null;
-  if (!payload.city_ko) payload.city_ko = null;
-  if (!payload.city_en) payload.city_en = null;
+  const createLocContainer = exhibitionForm.querySelector("#create-locations-container");
+  if (createLocContainer) {
+    payload.locations = collectLocationsFromContainer(createLocContainer);
+  }
   
   if (createStatus) { createStatus.textContent = ""; createStatus.className = "status-msg"; }
   try {
@@ -830,6 +840,8 @@ exhibitionForm?.addEventListener("submit", async (e) => {
   } catch (err) {
     if (createStatus) { createStatus.textContent = err.message; createStatus.className = "status-msg error"; }
     showToast(err.message, "error");
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
@@ -845,9 +857,28 @@ const handleRefresh = async () => {
 refreshButton?.addEventListener("click", handleRefresh);
 floatingRefreshButton?.addEventListener("click", handleRefresh);
 
-logoutButton?.addEventListener("click", () => {
+logoutButton?.addEventListener("click", async () => {
+  try {
+    // Server-side: expire the HttpOnly cookie
+    await fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin" });
+  } catch { /* ignore network errors on logout */ }
   clearToken();
   ensureSession();
+});
+
+// ── Keyboard: Escape closes any open modal ──────────────────────
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const modal = document.querySelector(".admin-modal-overlay:not(.hidden)");
+  if (modal) {
+    modal.classList.add("hidden");
+    e.preventDefault();
+  }
+  const createMod = document.querySelector("#create-modal:not(.hidden)");
+  if (createMod) {
+    createMod.classList.add("hidden");
+    e.preventDefault();
+  }
 });
 
 // ── Boot ──────────────────────────────────────────────────
@@ -874,14 +905,17 @@ function populateCountrySelect(selectElement, selectedCountryId = "") {
     }).join("");
 }
 
-function populateCitySelect(citySelect, countryId, selectedCityEn = "") {
+async function populateCitySelect(citySelect, countryId, selectedCityEn = "") {
   if (!citySelect) return;
   if (!countryId || !COUNTRY_DATA[countryId]) {
     citySelect.innerHTML = `<option value="">국가를 먼저 선택하세요</option>`;
     return;
   }
   const iso2 = COUNTRY_DATA[countryId].iso2.toUpperCase();
-  const cities = CITIES_DATA[iso2] || [];
+  // Load 9MB cities data on-demand only when first needed
+  citySelect.innerHTML = `<option value="">도시 목록 불러오는 중...</option>`;
+  const citiesData = await getCitiesData();
+  const cities = citiesData[iso2] || [];
   citySelect.innerHTML = `<option value="">-- 도시 선택 --</option>` + 
     cities.map(c => {
       const selected = c.name === selectedCityEn ? "selected" : "";
@@ -889,39 +923,148 @@ function populateCitySelect(citySelect, countryId, selectedCityEn = "") {
     }).join("");
 }
 
-function setupLocationDropdowns(formElement) {
-  const countrySelect = formElement.querySelector('[name="country_id"]');
-  const citySelect = formElement.querySelector('[name="city_en"]');
-  const cityKoInput = formElement.querySelector('[name="city_ko"]');
-  const latInput = formElement.querySelector('[name="latitude"]');
-  const lngInput = formElement.querySelector('[name="longitude"]');
+function createLocationRowElement(loc = {}) {
+  const row = document.createElement("div");
+  row.className = "location-row-item";
 
-  if (!countrySelect || !citySelect) return;
+  const countryId = loc.country_id || "";
+  const cityKo = loc.city_ko || "";
+  const cityEn = loc.city_en || "";
+  const lat = loc.latitude !== null && loc.latitude !== undefined ? loc.latitude : "";
+  const lng = loc.longitude !== null && loc.longitude !== undefined ? loc.longitude : "";
 
-  countrySelect.addEventListener("change", () => {
-    populateCitySelect(citySelect, countrySelect.value);
-    if (latInput && lngInput) {
-      latInput.value = "";
-      lngInput.value = "";
-    }
+  row.innerHTML = `
+    <div class="location-row-header">
+      <span class="location-row-tag loc-index-label">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+        <span class="loc-index-text">장소</span>
+      </span>
+      <button type="button" class="btn-remove-loc location-btn-remove" title="장소 삭제" aria-label="장소 삭제">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
+        <span>삭제</span>
+      </button>
+    </div>
+    <div class="location-fields-grid">
+      <div>
+        <label>국가</label>
+        <select class="loc-country-id">
+          <option value="">-- 국가 선택 --</option>
+        </select>
+      </div>
+      <div>
+        <label>도시 (EN)</label>
+        <select class="loc-city-en">
+          <option value="">국가를 먼저 선택하세요</option>
+        </select>
+      </div>
+      <div>
+        <label>도시 (KO)</label>
+        <input type="text" class="loc-city-ko" value="${escapeHtml(cityKo)}" placeholder="서울" />
+      </div>
+      <div>
+        <label>위도</label>
+        <input type="number" step="any" class="loc-latitude" value="${lat}" placeholder="37.5665" />
+      </div>
+      <div>
+        <label>경도</label>
+        <input type="number" step="any" class="loc-longitude" value="${lng}" placeholder="126.9780" />
+      </div>
+    </div>
+  `;
+
+  const countrySelect = row.querySelector(".loc-country-id");
+  const citySelect = row.querySelector(".loc-city-en");
+  const latInput = row.querySelector(".loc-latitude");
+  const lngInput = row.querySelector(".loc-longitude");
+
+  populateCountrySelect(countrySelect, countryId);
+  if (countryId) {
+    populateCitySelect(citySelect, countryId, cityEn);
+  }
+
+  countrySelect.addEventListener("change", async () => {
+    await populateCitySelect(citySelect, countrySelect.value);
+    latInput.value = "";
+    lngInput.value = "";
   });
 
   citySelect.addEventListener("change", () => {
-    const selectedOption = citySelect.options[citySelect.selectedIndex];
-    if (selectedOption && selectedOption.value) {
-      if (latInput && lngInput) {
-        latInput.value = selectedOption.dataset.lat;
-        lngInput.value = selectedOption.dataset.lng;
-      }
+    const opt = citySelect.options[citySelect.selectedIndex];
+    if (opt && opt.value) {
+      if (opt.dataset.lat) latInput.value = opt.dataset.lat;
+      if (opt.dataset.lng) lngInput.value = opt.dataset.lng;
     }
   });
+
+  row.querySelector(".btn-remove-loc").addEventListener("click", () => {
+    const container = row.parentElement;
+    row.remove();
+    updateLocationIndexes(container);
+  });
+
+  return row;
+}
+
+function updateLocationIndexes(container) {
+  if (!container) return;
+  const rows = container.querySelectorAll(".location-row-item");
+  rows.forEach((r, idx) => {
+    const lbl = r.querySelector(".loc-index-text") || r.querySelector(".loc-index-label");
+    if (lbl) lbl.textContent = `장소 #${idx + 1}`;
+  });
+}
+
+function collectLocationsFromContainer(container) {
+  if (!container) return [];
+  const rows = container.querySelectorAll(".location-row-item");
+  const locations = [];
+  rows.forEach((row, idx) => {
+    const country_id = row.querySelector(".loc-country-id")?.value || null;
+    const city_en = row.querySelector(".loc-city-en")?.value || null;
+    const city_ko = row.querySelector(".loc-city-ko")?.value || null;
+    const latVal = row.querySelector(".loc-latitude")?.value;
+    const lngVal = row.querySelector(".loc-longitude")?.value;
+    const latitude = latVal ? parseFloat(latVal) : null;
+    const longitude = lngVal ? parseFloat(lngVal) : null;
+
+    if (country_id || city_en || city_ko || latitude !== null || longitude !== null) {
+      locations.push({
+        country_id,
+        city_en,
+        city_ko,
+        latitude,
+        longitude,
+        sort_order: idx
+      });
+    }
+  });
+  return locations;
 }
 
 // Initialize on page load for the create form
 document.addEventListener("DOMContentLoaded", () => {
   const form = document.querySelector("#exhibition-form");
   if (form) {
-    populateCountrySelect(form.querySelector('[name="country_id"]'));
-    setupLocationDropdowns(form);
+    const createLocContainer = form.querySelector("#create-locations-container");
+    const btnAdd = form.querySelector("#btn-add-create-location");
+
+    if (createLocContainer) {
+      // Add initial location row
+      createLocContainer.appendChild(createLocationRowElement({}));
+      updateLocationIndexes(createLocContainer);
+
+      if (btnAdd) {
+        btnAdd.addEventListener("click", () => {
+          createLocContainer.appendChild(createLocationRowElement({}));
+          updateLocationIndexes(createLocContainer);
+        });
+      }
+    }
+
+    form.addEventListener("submit", (e) => {
+      // Intercept form submit payload and attach locations
+      const createLocs = collectLocationsFromContainer(createLocContainer);
+      form.dataset.locationsJson = JSON.stringify(createLocs);
+    });
   }
 });

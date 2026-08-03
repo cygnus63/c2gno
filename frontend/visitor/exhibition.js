@@ -138,7 +138,12 @@ async function requestJson(path, options = {}) {
     let detail = "Request failed";
     try {
       const payload = await response.json();
-      detail = payload.detail || detail;
+      // Pydantic 422 returns detail as an array of validation errors
+      if (Array.isArray(payload.detail)) {
+        detail = payload.detail.map((e) => e.msg || JSON.stringify(e)).join(" / ");
+      } else {
+        detail = payload.detail || detail;
+      }
     } catch {
       detail = response.statusText || detail;
     }
@@ -206,7 +211,16 @@ function exhibitionHtml(exhibition) {
   const photos = [...exhibition.photos].reverse().map((photo) => buildPhotoCard(photo, title)).join("");
   
   let locationStr = "";
-  if (exhibition.country_id) {
+  if (exhibition.locations && exhibition.locations.length > 0) {
+    const locStrs = exhibition.locations.map(loc => {
+      const country = COUNTRY_DATA[loc.country_id];
+      const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
+      const cityName = state.lang === "ko" ? (loc.city_ko || loc.city_en) : (loc.city_en || loc.city_ko);
+      if (cityName && countryName) return `${cityName}, ${countryName}`;
+      return countryName || cityName || "";
+    }).filter(Boolean);
+    locationStr = locStrs.join(" · ");
+  } else if (exhibition.country_id) {
     const country = COUNTRY_DATA[exhibition.country_id];
     const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
     const cityName = state.lang === "ko" ? (exhibition.city_ko || exhibition.city_en) : (exhibition.city_en || exhibition.city_ko);
@@ -973,8 +987,22 @@ function setupHamburger() {
 
   btn.addEventListener("click", toggleMenu);
 
+  // Close when a nav link is clicked, unless it's navigating to another page
   nav.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", closeMenu);
+    link.addEventListener("click", (e) => {
+      const href = link.getAttribute("href");
+      // Close menu immediately only if it's an anchor link on the same page
+      if (href && href.startsWith("#")) {
+        closeMenu();
+      }
+    });
+  });
+
+  // Ensure menu is closed if page is restored from bfcache (e.g. iOS swipe back)
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted && document.body.classList.contains("nav-open")) {
+      closeMenu();
+    }
   });
 
   document.addEventListener("keydown", (e) => {

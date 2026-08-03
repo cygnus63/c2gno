@@ -10,7 +10,14 @@ async function api(path, options = {}) {
   const response = await fetch(path, { credentials: "same-origin", ...options, headers });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.detail || "요청에 실패했습니다.");
+    // Pydantic 422 returns detail as an array of validation errors
+    let msg;
+    if (Array.isArray(payload.detail)) {
+      msg = payload.detail.map((e) => e.msg || JSON.stringify(e)).join(" / ");
+    } else {
+      msg = payload.detail || "요청에 실패했습니다.";
+    }
+    throw new Error(msg);
   }
   if (response.status === 204) return null;
   return response.json();
@@ -54,7 +61,11 @@ function showToast(message, type = "success") {
   }, 2800);
 }
 
-document.querySelector("#logout-button")?.addEventListener("click", () => {
+document.querySelector("#logout-button")?.addEventListener("click", async () => {
+  try {
+    // Server-side: expire the HttpOnly cookie
+    await fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin" });
+  } catch { /* ignore network errors on logout */ }
   clearToken();
   window.location.href = "/admin/";
 });
