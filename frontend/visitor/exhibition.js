@@ -9,6 +9,7 @@ const state = {
   adminToken: localStorage.getItem(ADMIN_TOKEN_KEY) || "",
   adminIdentity: null,
   exhibition: null,
+  editMode: localStorage.getItem("c2gno.admin.editMode") === "true",
 };
 
 const t = {
@@ -123,6 +124,61 @@ function escapeHtml(value) {
 function applyPreferences() {
   document.documentElement.dataset.theme = state.theme;
   document.body.dataset.admin = state.adminIdentity ? "true" : "false";
+  document.body.dataset.adminEdit = (state.adminIdentity && state.editMode) ? "true" : "false";
+  renderAdminDock();
+}
+
+function renderAdminDock() {
+  qs("#admin-dock")?.remove();
+  if (!state.adminIdentity) return;
+  const dock = document.createElement("div");
+  dock.id = "admin-dock";
+  dock.className = `admin-dock ${state.editMode ? "is-active" : "is-preview"}`;
+  if (!state.editMode) {
+    dock.innerHTML = `
+      <div class="admin-dock-copy">
+        <strong>Admin</strong>
+        <span class="admin-preview-label">${state.lang === 'ko' ? '보기 모드' : 'Preview Mode'}</span>
+      </div>
+      <div class="admin-dock-separator"></div>
+      <button type="button" class="admin-dock-btn admin-mode-toggle js-admin-mode-toggle" title="Enable Edit Mode">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+        <span>${state.lang === 'ko' ? '편집 모드 ON' : 'Edit Mode ON'}</span>
+      </button>
+    `;
+  } else {
+    dock.innerHTML = `
+      <div class="admin-dock-copy">
+        <strong>Admin Mode</strong>
+        <span>${escapeHtml(state.adminIdentity.email)}</span>
+      </div>
+      <div class="admin-dock-separator"></div>
+      <div class="admin-dock-actions">
+        <button type="button" class="admin-dock-btn active admin-mode-toggle js-admin-mode-toggle" title="Disable Edit Mode">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          <span>${state.lang === 'ko' ? '편집 OFF' : 'Edit OFF'}</span>
+        </button>
+        <a href="/admin/dashboard.html" class="admin-dock-btn" style="text-decoration:none;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/></svg>
+          ${state.lang === 'ko' ? '대시보드' : 'Dashboard'}
+        </a>
+        <button type="button" class="admin-dock-btn js-admin-edit-exhibition">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+          ${i18n().adminEditExhibition}
+        </button>
+        <button type="button" class="admin-dock-btn js-admin-upload">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="17 8 12 3 7 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          ${i18n().adminUploadPhotos}
+        </button>
+        <div class="admin-dock-separator"></div>
+        <button type="button" class="admin-dock-btn danger js-admin-logout">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          ${state.lang === 'ko' ? '로그아웃' : 'Logout'}
+        </button>
+      </div>
+    `;
+  }
+  document.body.appendChild(dock);
 }
 
 async function requestJson(path, options = {}) {
@@ -198,9 +254,6 @@ function buildPhotoCard(photo, title) {
     <div class="photo-item admin-manageable" data-photo="${escapeHtml(photo.webp_url)}" data-meta="${escapeHtml(photo.lens || '')} ${escapeHtml(photo.shutter_speed || '')}">
       ${state.adminIdentity ? `<div class="admin-card-actions photo-actions"><button type="button" class="admin-mini-button danger js-admin-delete-photo" data-photo-id="${photo.id}">${i18n().adminDelete}</button></div>` : ""}
       <img src="${escapeHtml(photo.thumb_url || photo.webp_url)}" alt="${escapeHtml(title)}" />
-      <div class="photo-overlay">
-        <span class="photo-title">${escapeHtml(title)}</span>
-      </div>
     </div>
   `;
 }
@@ -828,7 +881,21 @@ function bindAdminActions() {
       return;
     }
     try {
-      if (event.target.closest(".js-admin-edit-exhibition")) {
+      if (event.target.closest(".js-admin-mode-toggle")) {
+        state.editMode = !state.editMode;
+        localStorage.setItem("c2gno.admin.editMode", state.editMode ? "true" : "false");
+        applyPreferences();
+        return;
+      } else if (event.target.closest(".js-admin-logout")) {
+        try {
+          await fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin" });
+        } catch { /* ignore network error */ }
+        state.adminToken = "";
+        state.adminIdentity = null;
+        localStorage.removeItem(ADMIN_TOKEN_KEY);
+        applyPreferences();
+        return;
+      } else if (event.target.closest(".js-admin-edit-exhibition")) {
         openAdminModal("Edit Exhibition", exhibitionFormHtml());
       } else if (event.target.closest(".js-admin-upload")) {
         openAdminModal("Upload Photos", uploadFormHtml());

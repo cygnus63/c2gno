@@ -742,6 +742,15 @@ body[data-page="exhibition"] .exhibition-hero-content .admin-inline-actions .tog
 
 .feed-card:hover img { filter: brightness(1.06); }
 
+body[data-admin-edit="false"] .admin-card-actions,
+body[data-admin-edit="false"] .admin-inline-actions,
+body:not([data-admin-edit="true"]) .admin-card-actions,
+body:not([data-admin-edit="true"]) .admin-inline-actions {
+  display: none !important;
+  pointer-events: none !important;
+  opacity: 0 !important;
+}
+
 .admin-card-actions {
   position: absolute;
   top: 10px;
@@ -1376,6 +1385,49 @@ body[data-page="exhibition"] .exhibition-hero-content .admin-inline-actions .tog
 .admin-dock-btn:hover { background: rgba(255,255,255,0.14); color: #fff; }
 .admin-dock-btn.danger:hover { background: rgba(239,68,68,0.22); color: #fca5a5; }
 
+/* Admin Mode Toggle Button & Preview State */
+.admin-dock {
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.admin-dock.is-preview {
+  padding: 6px 14px;
+  max-width: fit-content;
+}
+.admin-dock-btn.admin-mode-toggle {
+  font-weight: 700;
+  border-radius: 100px;
+  padding: 6px 14px;
+  transition: all 0.25s ease;
+}
+.admin-dock-btn.admin-mode-toggle.active {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.18);
+}
+.admin-dock-btn.admin-mode-toggle.active:hover {
+  background: rgba(245, 158, 11, 0.32);
+  color: #fff;
+}
+.admin-dock-btn.admin-mode-toggle:not(.active) {
+  background: rgba(59, 130, 246, 0.18);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+.admin-dock-btn.admin-mode-toggle:not(.active):hover {
+  background: rgba(59, 130, 246, 0.28);
+  color: #fff;
+}
+.admin-crown {
+  font-size: 1.15em;
+}
+.admin-preview-label {
+  opacity: 0.85;
+  font-size: 11px;
+  font-weight: 600;
+  color: #60a5fa !important;
+}
+
 /* ── Admin Modal ──────────────────────────────────────────── */
 .admin-modal {
   position: fixed;
@@ -1928,8 +1980,12 @@ html[data-theme="dark"] .theme-icon-moon { opacity: 1; }
     justify-content: flex-start;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    border-radius: 16px;
     scrollbar-width: none;
+  }
+  .admin-dock.is-preview {
+    width: auto;
+    max-width: calc(100% - 32px);
+    justify-content: center;
   }
   .admin-dock::-webkit-scrollbar {
     display: none;

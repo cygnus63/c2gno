@@ -411,15 +411,13 @@ class WorldMap {
       const features = geo.features || [];
       if (!features.length) return false;
 
-      const visitedCityNames = this.visitedCityNames(countryId);
-
       this.regionsGroup.selectAll("path")
         .data(features)
         .enter()
         .append("path")
         .attr("class", (feature) => {
-          const regionName = normalizeName(feature.properties?.name);
-          const hasExhibition = visitedCityNames.has(regionName);
+          const exhibitions = this.exhibitionsForFeature(countryId, feature);
+          const hasExhibition = exhibitions.length > 0;
           return `region-path${hasExhibition ? " region-visited" : ""}`;
         })
         .attr("d", this.planarPathGen)
@@ -438,18 +436,10 @@ class WorldMap {
     }
   }
 
-  visitedCityNames(countryId) {
-    return new Set(
-      this.exhibitionsData
-        .filter((exhibition) => exhibition.country_id === countryId && exhibition.city_en)
-        .map((exhibition) => normalizeName(exhibition.city_en))
-    );
-  }
-
   showRegionHover(event, countryId, feature) {
     const lang = getLang();
     const regionNameEn = feature.properties?.name || "Unknown";
-    const exhibitions = this.exhibitionsForRegion(countryId, regionNameEn);
+    const exhibitions = this.exhibitionsForFeature(countryId, feature);
     const cityKo = exhibitions[0]?.city_ko || null;
     const finalName = lang === "ko" ? (cityKo || regionNameEn) : regionNameEn;
     const hint = exhibitions.length
@@ -459,13 +449,65 @@ class WorldMap {
     this.showCountryTooltip(event, finalName, hint, exhibitions.length > 0);
   }
 
-  exhibitionsForRegion(countryId, regionName) {
-    const normalizedRegionName = normalizeName(regionName);
+  exhibitionsForFeature(countryId, feature) {
+    if (!feature) return [];
+    const regionName = normalizeName(feature.properties?.name);
+    const regionNameEn = normalizeName(feature.properties?.name_en);
+    const woeName = normalizeName(feature.properties?.["woe-name"]);
 
-    return this.exhibitionsData.filter((exhibition) =>
-      exhibition.country_id === countryId &&
-      normalizeName(exhibition.city_en) === normalizedRegionName
-    );
+    return this.exhibitionsData.filter((exhibition) => {
+      if (exhibition.country_id !== countryId) return false;
+
+      if (hasUsableCoordinates(exhibition.resolved_lat, exhibition.resolved_lng)) {
+        if (this.isPointInFeature(feature, exhibition.resolved_lat, exhibition.resolved_lng)) {
+          return true;
+        }
+      }
+
+      const cityEn = normalizeName(exhibition.city_en);
+      if (!cityEn) return false;
+      return cityEn === regionName || cityEn === regionNameEn || cityEn === woeName;
+    });
+  }
+
+  isPointInFeature(feature, lat, lng) {
+    if (!feature?.geometry?.coordinates) return false;
+    const point = [lng, lat];
+    const type = feature.geometry.type;
+
+    if (type === "Polygon") {
+      return this.isPointInGeoJSONPolygon(feature.geometry.coordinates, point);
+    } else if (type === "MultiPolygon") {
+      for (const poly of feature.geometry.coordinates) {
+        if (this.isPointInGeoJSONPolygon(poly, point)) return true;
+      }
+    }
+    return false;
+  }
+
+  isPointInGeoJSONPolygon(coords, point) {
+    if (!Array.isArray(coords) || !coords.length) return false;
+    if (!this.isPointInPolygonRing(coords[0], point)) return false;
+    for (let i = 1; i < coords.length; i++) {
+      if (this.isPointInPolygonRing(coords[i], point)) return false;
+    }
+    return true;
+  }
+
+  isPointInPolygonRing(ring, point) {
+    if (typeof d3 !== "undefined" && d3.polygonContains) {
+      return d3.polygonContains(ring, point);
+    }
+    const [x, y] = point;
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], yi = ring[i][1];
+      const xj = ring[j][0], yj = ring[j][1];
+      const intersect = ((yi > y) !== (yj > y)) &&
+        (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
   }
 
   renderCityPins(countryId) {

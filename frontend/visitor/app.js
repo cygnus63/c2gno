@@ -103,6 +103,7 @@ const state = {
   adminToken: localStorage.getItem(ADMIN_TOKEN_KEY) || "",
   adminIdentity: null,
   adminExhibitions: [],
+  editMode: localStorage.getItem("c2gno.admin.editMode") === "true",
 };
 
 const page = document.body.dataset.page || "";
@@ -175,6 +176,7 @@ function applyPreferences() {
   document.documentElement.lang = state.lang;
   
   document.body.dataset.admin = state.adminIdentity ? "true" : "false";
+  document.body.dataset.adminEdit = (state.adminIdentity && state.editMode) ? "true" : "false";
   localStorage.setItem("c2gno.theme", state.theme);
   localStorage.setItem("c2gno.lang", state.lang);
   const t = currentCopy();
@@ -281,13 +283,13 @@ function locationForExhibition(exhibition) {
 
       if (state.lang === "ko") {
         if (cityNames.length <= 2) {
-          return `${cityNames.join(", ")} (${cityNames.length}개 도시)`;
+          return cityNames.join(", ");
         } else {
-          return `${cityNames.slice(0, 2).join(", ")} 등 ${cityNames.length}개 도시`;
+          return `${cityNames.slice(0, 2).join(", ")} 등 ${cityNames.length}곳`;
         }
       } else {
         if (cityNames.length <= 2) {
-          return `${cityNames.join(", ")} (${cityNames.length} cities)`;
+          return cityNames.join(", ");
         } else {
           return `${cityNames.slice(0, 2).join(", ")} and ${cityNames.length - 2} other ${cityNames.length - 2 > 1 ? "cities" : "city"}`;
         }
@@ -341,8 +343,15 @@ function renderExhibitions(exhibitions) {
 
   const statusLabel = (s) => s === "ACTIVE" ? currentCopy().statusActive : s === "ENDED" ? currentCopy().statusEnded : s === "HIDDEN" ? currentCopy().statusHidden : s;
 
-  const activeExhibitions = exhibitions.filter(e => e.status === "ACTIVE" || e.status === "HIDDEN");
-  const archiveExhibitions = exhibitions.filter(e => e.status === "ENDED");
+  const isEditMode = !!(state.adminIdentity && state.editMode);
+  const activeExhibitions = exhibitions.filter(e => {
+    if (e.status === "HIDDEN" && !isEditMode) return false;
+    return e.status === "ACTIVE" || e.status === "HIDDEN";
+  });
+  const archiveExhibitions = exhibitions.filter(e => {
+    if (e.status === "HIDDEN" && !isEditMode) return false;
+    return e.status === "ENDED";
+  });
 
   const buildCards = (list) => list.map((exhibition) => {
     const cover = photoForExhibition(exhibition);
@@ -776,37 +785,55 @@ function renderAdminDock() {
   if (!state.adminIdentity) return;
   const dock = document.createElement("div");
   dock.id = "admin-dock";
-  dock.className = "admin-dock";
-  dock.innerHTML = `
-    <div class="admin-dock-copy">
-      <strong>Admin Mode</strong>
-      <span>${escapeHtml(state.adminIdentity.email)}</span>
-    </div>
-    <div class="admin-dock-separator"></div>
-    <div class="admin-dock-actions">
-      <a href="/admin/dashboard.html" class="admin-dock-btn" style="text-decoration:none;">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/></svg>
-        ${currentCopy().adminDashboard}
-      </a>
-      <button type="button" class="admin-dock-btn js-admin-create-exhibition">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
-        ${currentCopy().adminCreateExhibition}
-      </button>
-      <button type="button" class="admin-dock-btn js-admin-open-upload">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="17 8 12 3 7 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        ${currentCopy().adminUpload}
-      </button>
-      <button type="button" class="admin-dock-btn js-admin-refresh">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M1 4v6h6M23 20v-6h-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        ${currentCopy().adminRefresh}
-      </button>
+  dock.className = `admin-dock ${state.editMode ? "is-active" : "is-preview"}`;
+  if (!state.editMode) {
+    dock.innerHTML = `
+      <div class="admin-dock-copy">
+        <strong>Admin</strong>
+        <span class="admin-preview-label">${state.lang === 'ko' ? '보기 모드' : 'Preview Mode'}</span>
+      </div>
       <div class="admin-dock-separator"></div>
-      <button type="button" class="admin-dock-btn danger js-admin-logout">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        ${currentCopy().adminLogout}
+      <button type="button" class="admin-dock-btn admin-mode-toggle js-admin-mode-toggle" title="Enable Edit Mode">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+        <span>${state.lang === 'ko' ? '편집 모드 ON' : 'Edit Mode ON'}</span>
       </button>
-    </div>
-  `;
+    `;
+  } else {
+    dock.innerHTML = `
+      <div class="admin-dock-copy">
+        <strong>Admin Mode</strong>
+        <span>${escapeHtml(state.adminIdentity.email)}</span>
+      </div>
+      <div class="admin-dock-separator"></div>
+      <div class="admin-dock-actions">
+        <button type="button" class="admin-dock-btn active admin-mode-toggle js-admin-mode-toggle" title="Disable Edit Mode">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          <span>${state.lang === 'ko' ? '편집 OFF' : 'Edit OFF'}</span>
+        </button>
+        <a href="/admin/dashboard.html" class="admin-dock-btn" style="text-decoration:none;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/></svg>
+          ${currentCopy().adminDashboard}
+        </a>
+        <button type="button" class="admin-dock-btn js-admin-create-exhibition">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+          ${currentCopy().adminCreateExhibition}
+        </button>
+        <button type="button" class="admin-dock-btn js-admin-open-upload">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="17 8 12 3 7 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          ${currentCopy().adminUpload}
+        </button>
+        <button type="button" class="admin-dock-btn js-admin-refresh">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M1 4v6h6M23 20v-6h-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          ${currentCopy().adminRefresh}
+        </button>
+        <div class="admin-dock-separator"></div>
+        <button type="button" class="admin-dock-btn danger js-admin-logout">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          ${currentCopy().adminLogout}
+        </button>
+      </div>
+    `;
+  }
   document.body.appendChild(dock);
 }
 
@@ -1376,11 +1403,20 @@ function setupGlobalActions() {
     }
 
     const button = event.target.closest(
-      ".js-admin-create-exhibition, .js-admin-edit-exhibition, .js-admin-delete-exhibition, .js-admin-open-upload, .js-admin-refresh, .js-admin-logout, .js-admin-delete-photo"
+      ".js-admin-mode-toggle, .js-admin-create-exhibition, .js-admin-edit-exhibition, .js-admin-delete-exhibition, .js-admin-open-upload, .js-admin-refresh, .js-admin-logout, .js-admin-delete-photo"
     );
     if (!button) return;
     try {
-      if (button.classList.contains("js-admin-create-exhibition")) {
+      if (button.classList.contains("js-admin-mode-toggle")) {
+        state.editMode = !state.editMode;
+        localStorage.setItem("c2gno.admin.editMode", state.editMode ? "true" : "false");
+        document.body.dataset.adminEdit = (state.adminIdentity && state.editMode) ? "true" : "false";
+        if (state.exhibitions.length && (qs("#exhibition-grid") || qs("#exhibition-grid-archive"))) {
+          renderExhibitions(state.exhibitions);
+        }
+        renderAdminDock();
+        return;
+      } else if (button.classList.contains("js-admin-create-exhibition")) {
         openExhibitionModal(null);
       } else if (button.classList.contains("js-admin-edit-exhibition")) {
         openExhibitionModal(exhibitionById(button.dataset.exhibitionId));
