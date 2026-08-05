@@ -49,10 +49,14 @@ async function api(path, options = {}) {
       throw new Error("로그인이 만료되었습니다.");
     }
     const payload = await response.json().catch(() => ({}));
+    console.error(`API Error (${response.status}) on ${path}:`, payload);
     // Pydantic 422 returns detail as an array of validation errors
     let msg;
     if (Array.isArray(payload.detail)) {
-      msg = payload.detail.map((e) => e.msg || JSON.stringify(e)).join(" / ");
+      msg = payload.detail.map((e) => {
+        const loc = Array.isArray(e.loc) ? `[${e.loc.join(" -> ")}] ` : "";
+        return `${loc}${e.msg || JSON.stringify(e)}`;
+      }).join(" / ");
     } else {
       msg = payload.detail || "요청에 실패했습니다.";
     }
@@ -199,11 +203,10 @@ function statusChips(exhibition) {
 function galleryChips(exhibition) {
   const show = exhibition.show_in_gallery !== false;
   return `
-    <span class="chip-divider" style="width:1.5px; height:16px; background:var(--line); margin:0 4px; display:inline-block; align-self:center;"></span>
-    <button class="chip ${show ? 'active-status selected' : ''}" data-action="gallery" data-id="${exhibition.id}" data-gallery="true" title="갤러리 표시">
+    <button class="chip gallery-on-status${show ? ' selected' : ''}" data-action="gallery" data-id="${exhibition.id}" data-gallery="true" title="갤러리 표시">
       ${STATUS_META.ACTIVE.icon} Gallery On
     </button>
-    <button class="chip ${!show ? 'hidden-status selected' : ''}" data-action="gallery" data-id="${exhibition.id}" data-gallery="false" title="갤러리 숨김">
+    <button class="chip gallery-off-status${!show ? ' selected' : ''}" data-action="gallery" data-id="${exhibition.id}" data-gallery="false" title="갤러리 숨김">
       ${STATUS_META.HIDDEN.icon} Gallery Off
     </button>
   `;
@@ -280,23 +283,31 @@ function renderExhibitions(exhibitions) {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M8 6h8M8 12h8M8 18h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </div>
         <div class="row-info" data-action="toggle-accordion" data-id="${ex.id}">
-          <h3>${escapeHtml(ex.title_ko)} <small>/${escapeHtml(ex.slug)}</small></h3>
-          <p>${ex.photos ? ex.photos.length : 0} Photos · Gallery: ${ex.show_in_gallery !== false ? 'Yes' : 'No'}</p>
+          <h3>${escapeHtml(ex.title_ko)}</h3>
+          <p>${ex.photos ? ex.photos.length : 0} Photos · /${escapeHtml(ex.slug)}</p>
         </div>
-        <div class="row-chips">
-          ${statusChips(ex)}
-          ${galleryChips(ex)}
-        </div>
-        <div class="row-actions">
-          <button class="btn-icon" data-action="edit" data-id="${ex.id}" title="수정" aria-label="전시 수정">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-          <button class="btn-icon" data-action="delete" data-id="${ex.id}" data-title="${escapeHtml(ex.title_ko)}" title="삭제" aria-label="전시 삭제" style="color:var(--danger);">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><polyline points="3 6 5 6 21 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 11v6M14 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-          <button class="accordion-toggle" data-action="toggle-accordion" data-id="${ex.id}">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
+        <div class="row-controls">
+          <div class="toggle-group" aria-label="전시 상태">
+            <span class="toggle-indicator"></span>
+            ${statusChips(ex)}
+          </div>
+          <span class="controls-divider"></span>
+          <div class="toggle-group" aria-label="갤러리 노출 여부">
+            <span class="toggle-indicator"></span>
+            ${galleryChips(ex)}
+          </div>
+          <span class="controls-divider"></span>
+          <div class="row-actions">
+            <button class="btn-icon" data-action="edit" data-id="${ex.id}" title="수정" aria-label="전시 수정">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="btn-icon" data-action="delete" data-id="${ex.id}" data-title="${escapeHtml(ex.title_ko)}" title="삭제" aria-label="전시 삭제" style="color:var(--danger);">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><polyline points="3 6 5 6 21 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 11v6M14 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="accordion-toggle" data-action="toggle-accordion" data-id="${ex.id}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
         </div>
       </div>
       <div class="row-body-container">
@@ -351,6 +362,9 @@ function renderExhibitions(exhibitions) {
   // Attach Drag & Drop
   setupDragAndDrop();
 
+  // ── Toggle indicator: position sliding pill behind selected chip ──
+  initToggleIndicators();
+
   // Restore expanded rows state
   expandedRowIds.forEach(id => {
     const row = exhibitionList.querySelector(`.exhibition-row[data-id="${id}"]`);
@@ -399,6 +413,48 @@ function attachInnerListeners(row, ex) {
         showToast("커버 사진이 지정되었습니다.");
         await loadExhibitions();
       } catch (err) { showToast(err.message, "error"); }
+    });
+  });
+}
+
+// ── Toggle indicator: sliding pill animation ──────────────
+function positionIndicator(group) {
+  const indicator = group.querySelector('.toggle-indicator');
+  const selected = group.querySelector('.chip.selected');
+  if (!indicator || !selected) {
+    if (indicator) indicator.style.opacity = '0';
+    return;
+  }
+  const groupRect = group.getBoundingClientRect();
+  const chipRect = selected.getBoundingClientRect();
+  indicator.style.width = chipRect.width + 'px';
+  indicator.style.height = chipRect.height + 'px';
+  indicator.style.left = (chipRect.left - groupRect.left) + 'px';
+  indicator.style.top = (chipRect.top - groupRect.top) + 'px';
+  indicator.style.opacity = '1';
+}
+
+function initToggleIndicators() {
+  document.querySelectorAll('.toggle-group').forEach(group => {
+    // Initial position (no animation on first render)
+    requestAnimationFrame(() => {
+      const indicator = group.querySelector('.toggle-indicator');
+      if (indicator) indicator.style.transition = 'none';
+      positionIndicator(group);
+      // Re-enable transition after initial placement
+      requestAnimationFrame(() => {
+        if (indicator) indicator.style.transition = '';
+      });
+    });
+
+    // Click: animate indicator to clicked chip
+    group.querySelectorAll('.chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        // Immediately move selected class for visual feedback
+        group.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
+        chip.classList.add('selected');
+        positionIndicator(group);
+      });
     });
   });
 }
@@ -552,37 +608,37 @@ function openEditModal(exhibition) {
       </button>
       <p class="admin-modal-eyebrow">Admin Mode</p>
       <h2 class="admin-modal-title">전시 수정</h2>
-      <form id="edit-form" class="grid-form" data-id="${exhibition.id}">
-        <label>
+      <form id="edit-form" class="grid-form exhibition-grid-form" data-id="${exhibition.id}">
+        <label class="col-span-6">
           한글 제목
           <input name="title_ko" value="${escapeHtml(exhibition.title_ko)}" required />
         </label>
-        <label>
+        <label class="col-span-6">
           영문 제목
           <input name="title_en" value="${escapeHtml(exhibition.title_en)}" required />
         </label>
-        <label>
+        <label class="col-span-4">
           Slug
           <input name="slug" value="${escapeHtml(exhibition.slug)}" required />
         </label>
-        <label>
+        <label class="col-span-3">
           상태
           <select name="status">
-            ${["HIDDEN","ACTIVE","ENDED"].map((s) => `<option value="${s}"${s === exhibition.status ? " selected" : ""}>${s}</option>`).join("")}
+            ${["ACTIVE","HIDDEN","ENDED"].map((s) => `<option value="${s}"${s === exhibition.status ? " selected" : ""}>${s}</option>`).join("")}
           </select>
         </label>
-        <label>
+        <label class="col-span-3">
           갤러리 표시
           <select name="show_in_gallery">
             <option value="true"${exhibition.show_in_gallery !== false ? " selected" : ""}>Yes</option>
             <option value="false"${exhibition.show_in_gallery === false ? " selected" : ""}>No</option>
           </select>
         </label>
-        <label>
+        <label class="col-span-2">
           정렬 순서
           <input name="sort_order" type="number" min="0" value="${exhibition.sort_order}" />
         </label>
-        <div class="location-manage-section">
+        <div class="location-manage-section col-span-12">
           <div class="location-manage-header">
             <span class="location-manage-title">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
@@ -595,15 +651,15 @@ function openEditModal(exhibition) {
           </div>
           <div id="edit-locations-container"></div>
         </div>
-        <label class="wide">
+        <label class="col-span-6">
           한글 설명
           <textarea name="description_ko">${escapeHtml(exhibition.description_ko || "")}</textarea>
         </label>
-        <label class="wide">
+        <label class="col-span-6">
           영문 설명
           <textarea name="description_en">${escapeHtml(exhibition.description_en || "")}</textarea>
         </label>
-        <div class="wide">
+        <div class="wide col-span-12">
           <button type="submit" class="btn btn-primary">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="17 21 17 13 7 13 7 21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="7 3 7 8 15 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             저장
@@ -625,6 +681,7 @@ function openEditModal(exhibition) {
     editLocContainer.appendChild(createLocationRowElement(loc));
   });
   updateLocationIndexes(editLocContainer);
+  initLocationDragAndDrop(editLocContainer);
 
   document.querySelector("#btn-add-edit-location").addEventListener("click", () => {
     editLocContainer.appendChild(createLocationRowElement({}));
@@ -669,11 +726,37 @@ async function pollPhoto(photoId) {
 
 async function uploadFiles(exhibitionId, files) {
   if (!files.length) return;
-  showToast(`${files.length}개 파일 업로드 시작...`);
+  console.log("=== Upload Debug ===", files.map(f => ({ name: f.name, size: f.size, type: f.type })));
+  showToast(`${files.length}개 파일 준비 중...`);
   const formData = new FormData();
-  for (const file of files) {
-    formData.append("files", file);
+  let preparedCount = 0;
+
+  for (const rawFile of files) {
+    if (rawFile.size === 0) {
+      showToast(`에러: '${rawFile.name || '파일'}'의 용량이 0바이트입니다. (Mac 사진 앱/iCloud에서 바로 드래그할 경우 발생할 수 있으니 폴더로 옮긴 후 올리거나 클릭하여 선택해주세요)`, "error");
+      return;
+    }
+    try {
+      const buffer = await rawFile.arrayBuffer();
+      if (!buffer || buffer.byteLength === 0) {
+        throw new Error("읽은 파일 데이터가 0바이트입니다");
+      }
+      const memoryFile = new File([buffer], rawFile.name || "photo.jpg", {
+        type: rawFile.type || "image/jpeg",
+        lastModified: rawFile.lastModified || Date.now(),
+      });
+      formData.append("files", memoryFile);
+      formData.append("file", memoryFile);
+      preparedCount++;
+    } catch (readErr) {
+      console.error("File read error:", readErr);
+      showToast(`업로드 실패: '${rawFile.name || '파일'}'을(를) 브라우저에서 읽을 수 없습니다! (macOS 보안 권한이나 Mac 사진 앱 드래그 시 발생하는 오류입니다. 데스크톱/다운로드 폴더에 저장 후 '클릭'해서 선택해주세요!)`, "error");
+      return;
+    }
   }
+
+  if (preparedCount === 0) return;
+  showToast(`${preparedCount}개 파일 업로드 전송 중...`);
   try {
     const payload = await api(`/api/admin/exhibitions/${exhibitionId}/photos`, {
       method: "POST",
@@ -933,9 +1016,14 @@ function createLocationRowElement(loc = {}) {
   const lat = loc.latitude !== null && loc.latitude !== undefined ? loc.latitude : "";
   const lng = loc.longitude !== null && loc.longitude !== undefined ? loc.longitude : "";
 
+  row.draggable = true;
+
   row.innerHTML = `
     <div class="location-row-header">
       <span class="location-row-tag loc-index-label">
+        <span class="loc-drag-handle" title="드래그하여 순서 변경">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="5" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="19" r="1" fill="currentColor"/><circle cx="15" cy="5" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="19" r="1" fill="currentColor"/></svg>
+        </span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
         <span class="loc-index-text">장소</span>
       </span>
@@ -1014,6 +1102,70 @@ function updateLocationIndexes(container) {
   });
 }
 
+function initLocationDragAndDrop(container) {
+  if (!container) return;
+  let draggingEl = null;
+
+  // Use event delegation on the container for better performance
+  container.addEventListener("dragstart", (e) => {
+    const row = e.target.closest(".location-row-item");
+    if (!row) return;
+    draggingEl = row;
+    // Delay adding class so the ghost image renders correctly
+    requestAnimationFrame(() => row.classList.add("is-dragging"));
+    e.dataTransfer.effectAllowed = "move";
+  });
+
+  container.addEventListener("dragend", () => {
+    if (draggingEl) {
+      draggingEl.classList.remove("is-dragging");
+      draggingEl = null;
+    }
+    container.querySelectorAll(".drag-over").forEach(el => el.classList.remove("drag-over"));
+    updateLocationIndexes(container);
+  });
+
+  container.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const target = e.target.closest(".location-row-item");
+    if (!target || target === draggingEl) return;
+    container.querySelectorAll(".drag-over").forEach(el => el.classList.remove("drag-over"));
+    target.classList.add("drag-over");
+  });
+
+  container.addEventListener("dragleave", (e) => {
+    // Only remove if leaving the container entirely
+    if (!container.contains(e.relatedTarget)) {
+      container.querySelectorAll(".drag-over").forEach(el => el.classList.remove("drag-over"));
+    }
+  });
+
+  container.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const target = e.target.closest(".location-row-item");
+    if (!target || !draggingEl || target === draggingEl) return;
+
+    // Determine drop position: before or after target
+    const targetRect = target.getBoundingClientRect();
+    const targetMidY = targetRect.top + targetRect.height / 2;
+    const targetMidX = targetRect.left + targetRect.width / 2;
+    // For 2-column grid, use X midpoint; for 1-column, Y midpoint
+    const isBefore = container.children.length > 1
+      ? (e.clientY < targetMidY || (e.clientY === targetMidY && e.clientX < targetMidX))
+      : e.clientY < targetMidY;
+
+    if (isBefore) {
+      container.insertBefore(draggingEl, target);
+    } else {
+      container.insertBefore(draggingEl, target.nextSibling);
+    }
+
+    target.classList.remove("drag-over");
+    updateLocationIndexes(container);
+  });
+}
+
 function collectLocationsFromContainer(container) {
   if (!container) return [];
   const rows = container.querySelectorAll(".location-row-item");
@@ -1052,6 +1204,7 @@ document.addEventListener("DOMContentLoaded", () => {
       // Add initial location row
       createLocContainer.appendChild(createLocationRowElement({}));
       updateLocationIndexes(createLocContainer);
+      initLocationDragAndDrop(createLocContainer);
 
       if (btnAdd) {
         btnAdd.addEventListener("click", () => {

@@ -59,7 +59,7 @@
       <!-- Create Exhibition -->
       <!-- Create Exhibition Modal -->
       <div class="admin-modal-overlay hidden" id="create-modal">
-        <div class="admin-modal-box" style="max-width: 600px; width: 100%;">
+        <div class="admin-modal-box" style="max-width: 680px; width: 100%;">
           <button id="create-modal-close" class="admin-modal-close" aria-label="닫기">
             <svg width="14" height="14" viewBox="0 0 18 18" fill="none"><path d="M1 1L17 17M17 1L1 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
           </button>
@@ -77,39 +77,39 @@
             </div>
           </div>
 
-          <form id="exhibition-form" class="grid-form">
-            <label>
+          <form id="exhibition-form" class="grid-form exhibition-grid-form">
+            <label class="col-span-6">
               한글 제목
               <input type="text" name="title_ko" placeholder="예: 서울의 밤" required />
             </label>
-            <label>
+            <label class="col-span-6">
               영문 제목
               <input type="text" name="title_en" placeholder="e.g. Seoul After Dark" required />
             </label>
-            <label>
+            <label class="col-span-4">
               Slug
               <input type="text" name="slug" placeholder="seoul-after-dark" required />
             </label>
-            <label>
-              정렬 순서
-              <input type="number" name="sort_order" value="" min="0" placeholder="자동" />
-            </label>
-            <label>
+            <label class="col-span-3">
               상태
               <select name="status">
-                <option value="HIDDEN">HIDDEN — 비공개</option>
                 <option value="ACTIVE">ACTIVE — 진행 중</option>
+                <option value="HIDDEN">HIDDEN — 비공개</option>
                 <option value="ENDED">ENDED — 종료</option>
               </select>
             </label>
-            <label>
+            <label class="col-span-3">
               갤러리 표시
               <select name="show_in_gallery">
                 <option value="true">Yes</option>
                 <option value="false">No</option>
               </select>
             </label>
-            <div class="location-manage-section">
+            <label class="col-span-2">
+              정렬 순서
+              <input type="number" name="sort_order" value="" min="0" placeholder="자동" />
+            </label>
+            <div class="location-manage-section col-span-12">
               <div class="location-manage-header">
                 <span class="location-manage-title">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
@@ -122,15 +122,15 @@
               </div>
               <div id="create-locations-container"></div>
             </div>
-            <label class="wide">
+            <label class="col-span-6">
               한글 설명
               <textarea name="description_ko" placeholder="전시에 대한 설명을 입력하세요."></textarea>
             </label>
-            <label class="wide">
+            <label class="col-span-6">
               영문 설명
               <textarea name="description_en" placeholder="Enter a description for this exhibition."></textarea>
             </label>
-            <div class="wide form-submit-row">
+            <div class="wide col-span-12 form-submit-row">
               <button type="submit" class="btn btn-primary">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
                   <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>

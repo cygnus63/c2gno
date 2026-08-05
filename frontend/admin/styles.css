@@ -255,6 +255,17 @@ form { display: grid; gap: 16px; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.exhibition-grid-form {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.col-span-12 { grid-column: span 12; }
+.col-span-6  { grid-column: span 6; }
+.col-span-4  { grid-column: span 4; }
+.col-span-3  { grid-column: span 3; }
+.col-span-2  { grid-column: span 2; }
+
 .wide { grid-column: 1 / -1; }
 
 label {
@@ -442,12 +453,45 @@ button {
   flex-shrink: 0;
 }
 
-/* ── Status chips ────────────────────────────────────────── */
+/* ── Status chips & Toggle Groups ────────────────────────── */
 .chip-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   padding: 0 24px 16px;
+}
+
+.toggle-group {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-2);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  position: relative;
+  overflow: hidden;
+}
+
+.toggle-indicator {
+  position: absolute;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+              width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+              background 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+              box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+              opacity 0.15s ease;
+}
+
+.controls-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+  flex-shrink: 0;
+  margin: 0 4px;
 }
 
 .chip {
@@ -457,39 +501,123 @@ button {
   border-radius: 999px;
   padding: 5px 12px;
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   cursor: pointer;
   border: 1.5px solid transparent;
   background: var(--surface-2);
   color: var(--muted);
-  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  transition: all var(--transition);
 }
 
-.chip:hover { background: var(--surface-3); color: var(--ink); }
-
-.chip.active-status {
-  background: rgba(22, 163, 74, 0.1);
-  color: #16a34a;
-  border-color: rgba(22, 163, 74, 0.2);
+.toggle-group .chip {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 4px 11px;
+  font-size: 11px;
+  font-weight: 500;
 }
 
-.chip.ended-status {
-  background: var(--surface-2);
-  color: var(--muted);
-  border-color: var(--line);
+.chip:hover:not(.selected) {
+  background: var(--surface-3);
+  color: var(--ink);
 }
 
-.chip.hidden-status {
-  background: var(--warning-bg);
-  color: var(--warning);
-  border-color: rgba(217, 119, 6, 0.2);
+.toggle-group .chip:hover:not(.selected) {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--ink);
+}
+html[data-theme="dark"] .toggle-group .chip:hover:not(.selected) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
 }
 
-.chip.selected {
-  background: var(--primary-bg);
-  color: var(--primary-fg);
-  border-color: var(--primary-bg);
+/* ── Intuitive Selected Button States ────────────────────── */
+.chip.active-status.selected {
+  color: #15803d;
+  font-weight: 700;
+}
+.toggle-group:has(.chip.active-status.selected) .toggle-indicator {
+  background: rgba(22, 163, 74, 0.14);
+  box-shadow: 0 1px 3px rgba(22, 163, 74, 0.15);
+}
+html[data-theme="dark"] .chip.active-status.selected {
+  color: #4ade80;
+}
+html[data-theme="dark"] .toggle-group:has(.chip.active-status.selected) .toggle-indicator {
+  background: rgba(74, 222, 128, 0.18);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.chip.hidden-status.selected {
+  color: #b45309;
+  font-weight: 700;
+}
+.toggle-group:has(.chip.hidden-status.selected) .toggle-indicator {
+  background: rgba(217, 119, 6, 0.14);
+  box-shadow: 0 1px 3px rgba(217, 119, 6, 0.15);
+}
+html[data-theme="dark"] .chip.hidden-status.selected {
+  color: #fbbf24;
+}
+html[data-theme="dark"] .toggle-group:has(.chip.hidden-status.selected) .toggle-indicator {
+  background: rgba(251, 191, 36, 0.18);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.chip.ended-status.selected {
+  color: #334155;
+  font-weight: 700;
+}
+.toggle-group:has(.chip.ended-status.selected) .toggle-indicator {
+  background: rgba(100, 116, 139, 0.14);
+  box-shadow: 0 1px 3px rgba(100, 116, 139, 0.12);
+}
+html[data-theme="dark"] .chip.ended-status.selected {
+  color: #cbd5e1;
+}
+html[data-theme="dark"] .toggle-group:has(.chip.ended-status.selected) .toggle-indicator {
+  background: rgba(148, 163, 184, 0.18);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.chip.gallery-on-status.selected {
+  color: #0284c7;
+  font-weight: 700;
+}
+.toggle-group:has(.chip.gallery-on-status.selected) .toggle-indicator {
+  background: rgba(14, 165, 233, 0.14);
+  box-shadow: 0 1px 3px rgba(14, 165, 233, 0.15);
+}
+html[data-theme="dark"] .chip.gallery-on-status.selected {
+  color: #38bdf8;
+}
+html[data-theme="dark"] .toggle-group:has(.chip.gallery-on-status.selected) .toggle-indicator {
+  background: rgba(56, 189, 248, 0.18);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.chip.gallery-off-status.selected {
+  color: #475569;
+  font-weight: 700;
+}
+.toggle-group:has(.chip.gallery-off-status.selected) .toggle-indicator {
+  background: rgba(100, 116, 139, 0.14);
+  box-shadow: 0 1px 3px rgba(100, 116, 139, 0.12);
+}
+html[data-theme="dark"] .chip.gallery-off-status.selected {
+  color: #94a3b8;
+}
+html[data-theme="dark"] .toggle-group:has(.chip.gallery-off-status.selected) .toggle-indicator {
+  background: rgba(148, 163, 184, 0.18);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.chip.selected:not(.active-status):not(.hidden-status):not(.ended-status):not(.gallery-on-status):not(.gallery-off-status) {
+  color: var(--ink);
+  font-weight: 700;
 }
 
 /* ── Upload / Dropzone ───────────────────────────────────── */
@@ -727,7 +855,8 @@ button {
 /* ── Responsive ──────────────────────────────────────────── */
 @media (max-width: 768px) {
   .admin-shell { width: calc(100% - 32px); padding: max(24px, env(safe-area-inset-top, 24px)) 0 max(48px, env(safe-area-inset-bottom, 48px)); }
-  .grid-form { grid-template-columns: 1fr; }
+  .grid-form, .exhibition-grid-form { grid-template-columns: 1fr; }
+  .col-span-12, .col-span-6, .col-span-4, .col-span-3, .col-span-2 { grid-column: span 1 !important; }
   .panel, .create-panel { padding: 24px; }
   .exhibition-card-header { flex-direction: column; }
   .photo-card { width: calc(50% - 4px); } /* 2 columns on mobile */
@@ -748,18 +877,21 @@ button {
   .admin-toolbar-filters select { flex: 1; min-width: 0; }
 
   /* Exhibition Row */
-  .row-header { flex-wrap: wrap; gap: 12px; padding: 20px; }
+  .row-header { flex-wrap: wrap; gap: 12px; padding: 16px; }
   .row-info { flex: 1 1 0%; min-width: 0; }
   .row-info h3 { margin-bottom: 4px; font-size: 16px; }
-  .row-chips { 
+  .row-controls { 
     flex: 1 1 100%; 
     order: 4; 
-    margin-top: 12px; 
-    padding-left: 0; 
-    flex-wrap: wrap; 
+    margin-top: 8px; 
+    padding-top: 12px; 
+    border-top: 1px dashed var(--line);
+    flex-wrap: wrap;
     gap: 8px;
+    justify-content: space-between;
   }
-  .row-actions { flex-shrink: 0; }
+  .controls-divider { display: none; }
+  .row-actions { flex-shrink: 0; margin-left: auto; }
   .exhibition-card-meta h3 { white-space: normal; word-break: keep-all; line-height: 1.4; }
 
   /* Modal */
@@ -794,9 +926,9 @@ button {
 .admin-modal-box {
   position: relative;
   width: min(680px, calc(100% - 32px));
-  max-height: calc(100vh - 48px);
+  max-height: calc(100vh - 40px);
   overflow-y: auto;
-  padding: 32px 32px 32px;
+  padding: 36px 40px;
   border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: var(--shadow-lg);
@@ -821,7 +953,7 @@ button {
 .admin-modal-close:hover { background: var(--surface-3); }
 
 .admin-modal-eyebrow {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   font-size: 11px;
   font-weight: 700;
   color: var(--muted);
@@ -830,10 +962,38 @@ button {
 }
 
 .admin-modal-title {
-  margin: 0 0 28px;
-  font-size: 24px;
+  margin: 0 0 16px;
+  font-size: 22px;
   font-weight: 800;
   letter-spacing: -0.03em;
+}
+
+/* Compact admin form sizing when displayed in modal */
+.admin-modal-box form {
+  gap: 18px;
+}
+
+.admin-modal-box label {
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-modal-box input,
+.admin-modal-box select,
+.admin-modal-box textarea {
+  padding: 12px 16px;
+  font-size: 14px;
+  border-radius: var(--radius-sm);
+}
+
+.admin-modal-box select {
+  padding-right: 36px;
+  background-position: right 12px center;
+}
+
+.admin-modal-box textarea {
+  min-height: 80px;
 }
 
 /* ── Tabs ────────────────────────────────────────────────── */
@@ -1108,40 +1268,40 @@ button {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   cursor: pointer;
+  padding-right: 8px;
 }
 
 .row-info h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  letter-spacing: -0.01em;
 }
 .row-info p {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.row-chips {
+.row-controls {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
   flex-shrink: 0;
-  flex-wrap: wrap;
-}
-.row-chips .chip {
-  padding: 4px 8px;
-  font-size: 11px;
 }
 
 .row-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
@@ -1231,35 +1391,36 @@ button {
 
 #create-locations-container,
 #edit-locations-container {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
 .location-row-item {
   background: var(--surface-2);
-  border: 1.5px solid var(--line);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  padding: 16px;
-  transition: border-color var(--transition), box-shadow var(--transition);
+  padding: 14px 16px;
+  transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
 }
 
 .location-row-item:hover {
+  background: var(--surface);
   border-color: rgba(0, 0, 0, 0.15);
   box-shadow: var(--shadow-sm);
 }
 
 html[data-theme="dark"] .location-row-item:hover {
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .location-row-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
+  margin-bottom: 10px;
+  padding-bottom: 0;
+  border-bottom: none;
 }
 
 .location-row-tag {
@@ -1278,13 +1439,14 @@ html[data-theme="dark"] .location-row-item:hover {
 .location-btn-remove {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   background: transparent;
   color: var(--muted);
-  border: 1.5px solid transparent;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  padding: 5px 10px;
-  font-size: 13px;
+  padding: 4px 10px;
+  height: 28px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: all var(--transition);
@@ -1298,58 +1460,127 @@ html[data-theme="dark"] .location-row-item:hover {
 
 .location-fields-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 10px;
 }
 
 .location-fields-grid > div {
   display: grid;
-  gap: 6px;
+  gap: 5px;
 }
 
-.location-fields-grid > div:nth-child(1),
+.location-fields-grid > div:nth-child(1) {
+  grid-column: span 2 !important;
+}
+
 .location-fields-grid > div:nth-child(2),
-.location-fields-grid > div:nth-child(3) {
-  grid-column: span 2;
-}
-
+.location-fields-grid > div:nth-child(3),
 .location-fields-grid > div:nth-child(4),
 .location-fields-grid > div:nth-child(5) {
-  grid-column: span 3;
+  grid-column: span 1 !important;
 }
 
 .location-fields-grid label {
-  display: grid;
-  gap: 6px;
-  font-size: 13px;
+  display: block;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
   margin: 0;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .location-fields-grid input,
 .location-fields-grid select {
   width: 100%;
-  border: 1.5px solid var(--line);
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  padding: 11px 14px;
+  padding: 8px 12px;
+  height: 36px;
   background: var(--surface);
   color: var(--ink);
-  font-size: 15px;
+  font-size: 13px;
   transition: border-color var(--transition), box-shadow var(--transition);
   outline: none;
+}
+
+.location-fields-grid select {
+  padding-right: 28px;
+  background-position: right 10px center;
 }
 
 .location-fields-grid input:focus,
 .location-fields-grid select:focus {
   border-color: var(--ink);
-  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.08);
   background: var(--surface);
 }
 
 @media (max-width: 640px) {
-  .location-fields-grid > div {
-    grid-column: span 6 !important;
+  #create-locations-container,
+  #edit-locations-container {
+    grid-template-columns: 1fr !important;
+  }
+  .location-fields-grid {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .location-fields-grid > div:nth-child(1) {
+    grid-column: span 2 !important;
   }
 }
+
+@media (max-width: 480px) {
+  .location-fields-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .location-fields-grid > div {
+    grid-column: span 1 !important;
+  }
+}
+
+/* ── Location Drag & Drop ────────────────────────────────── */
+.loc-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+  cursor: grab;
+  border-radius: 4px;
+  transition: color var(--transition), background var(--transition);
+  flex-shrink: 0;
+}
+
+.loc-drag-handle:hover {
+  color: var(--ink-2);
+  background: var(--surface-3);
+}
+
+.loc-drag-handle:active {
+  cursor: grabbing;
+}
+
+.location-row-item[draggable="true"] {
+  cursor: default;
+}
+
+.location-row-item.is-dragging {
+  opacity: 0.4;
+  box-shadow: none;
+}
+
+.location-row-item.drag-over {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.12);
+  background: var(--surface);
+}
+
+html[data-theme="dark"] .location-row-item.drag-over {
+  border-color: rgba(255, 255, 255, 0.6);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1);
+}
+
 

@@ -409,7 +409,9 @@ def delete_exhibition(
 async def upload_photo(
     exhibition_id: int,
     background_tasks: BackgroundTasks,
-    files: list[UploadFile] = File(...),
+    request: Request,
+    files: list[UploadFile] | None = File(default=None),
+    file: list[UploadFile] | None = File(default=None),
     _: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
@@ -417,8 +419,27 @@ async def upload_photo(
     if not exhibition:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
 
+    upload_list = files if files else (file if file else [])
+    if not upload_list:
+        try:
+            form = await request.form()
+            upload_list = [v for k in form for v in form.getlist(k) if hasattr(v, "filename") and hasattr(v, "read")]
+        except Exception:
+            form = {}
+
+    if not upload_list:
+        headers_info = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "content-length")}
+        try:
+            form_info = {k: [str(v) for v in form.getlist(k)] for k in form}
+        except Exception:
+            form_info = "Could not parse form data"
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"No photo files found in request. [Headers: {headers_info}] [Form Keys: {form_info}]",
+        )
+
     return await _queue_photo_uploads(
-        files=files,
+        files=upload_list,
         exhibition_id=exhibition_id,
         background_tasks=background_tasks,
         db=db,
@@ -428,13 +449,34 @@ async def upload_photo(
 @router.post("/photos", status_code=status.HTTP_202_ACCEPTED)
 async def upload_photo_standalone(
     background_tasks: BackgroundTasks,
-    files: list[UploadFile] = File(...),
+    request: Request,
+    files: list[UploadFile] | None = File(default=None),
+    file: list[UploadFile] | None = File(default=None),
     _: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     """Upload photos without associating them to an exhibition (gallery-only photos)."""
+    upload_list = files if files else (file if file else [])
+    if not upload_list:
+        try:
+            form = await request.form()
+            upload_list = [v for k in form for v in form.getlist(k) if hasattr(v, "filename") and hasattr(v, "read")]
+        except Exception:
+            form = {}
+
+    if not upload_list:
+        headers_info = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "content-length")}
+        try:
+            form_info = {k: [str(v) for v in form.getlist(k)] for k in form}
+        except Exception:
+            form_info = "Could not parse form data"
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"No photo files found in request. [Headers: {headers_info}] [Form Keys: {form_info}]",
+        )
+
     return await _queue_photo_uploads(
-        files=files,
+        files=upload_list,
         exhibition_id=None,
         background_tasks=background_tasks,
         db=db,

@@ -24,7 +24,7 @@ const REGIONAL_GEO_URL = (iso2) =>
   `https://code.highcharts.com/mapdata/countries/${iso2}/${iso2}-all.topo.json`;
 
 const CONTINENTS_CONFIG = {
-  all: { center: [10, 25], scale: 1.5 },
+  all: { center: [68, 48], scale: 2.0 },
   asia: { center: [90, 30], scale: 2.3 },
   europe: { center: [15, 52], scale: 3.2 },
   africa: { center: [20, 3], scale: 2.2 },

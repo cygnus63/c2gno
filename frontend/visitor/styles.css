@@ -1054,6 +1054,7 @@ body:not([data-admin-edit="true"]) .admin-inline-actions {
   font-weight: 150;
   letter-spacing: -0.04em;
   line-height: 1.0;
+  font-family: 'Paperlogy', 'Pretendard', sans-serif;
 }
 
 .about-role {
@@ -1100,45 +1101,20 @@ body:not([data-admin-edit="true"]) .admin-inline-actions {
 }
 
 .about-quote {
-  position: relative;
-  margin: 64px 0;
-  padding: 48px 32px;
-  background: transparent;
+  margin: 32px 0 0;
+  padding: 24px 0;
   border: none;
-  font-family: 'Pretendard', sans-serif;
-  font-size: 20px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-family: 'Paperlogy', 'Pretendard', sans-serif;
+  font-size: 15px;
   font-style: italic;
-  font-weight: 100;
+  font-weight: 200;
   color: var(--ink);
-  line-height: 1.6;
-  letter-spacing: -0.04em;
-  text-align: left;
-}
-
-.about-quote::before {
-  content: "“";
-  position: absolute;
-  top: -24px;
-  left: -16px;
-  font-size: 80px;
-  line-height: 1;
-  color: var(--muted);
-  opacity: 0.15;
-  font-family: serif;
-  font-style: normal;
-}
-
-.about-quote::after {
-  content: "”";
-  position: absolute;
-  bottom: -44px;
-  right: -16px;
-  font-size: 80px;
-  line-height: 1;
-  color: var(--muted);
-  opacity: 0.15;
-  font-family: serif;
-  font-style: normal;
+  line-height: 1.8;
+  letter-spacing: 0.02em;
+  text-align: center;
+  max-width: 380px;
 }
 
 /* ── Lightbox ────────────────────────────────────────────── */

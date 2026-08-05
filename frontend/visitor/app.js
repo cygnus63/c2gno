@@ -63,7 +63,7 @@ const copy = {
     exhibitionListTitle: "Exhibitions",
     aboutTitle: "SUNGHOON KIM",
     aboutBody1: "Memories fade and scenes soften. Photography is how I hold onto a moment and preserve what it felt like.",
-    aboutBody2: "There are no eternal memories, so we need to record them.",
+    aboutBody2: "There are no eternal memories,<br>so we need to record them.",
     loading: "Loading more...",
     exhibitionFallback: "No public exhibitions yet.",
     lightboxLink: "View Exhibition",
@@ -98,6 +98,7 @@ const state = {
   cursor: null,
   exhausted: false,
   loading: false,
+  feedPromise: null,
   feedItems: [],
   exhibitions: [],
   adminToken: localStorage.getItem(ADMIN_TOKEN_KEY) || "",
@@ -285,7 +286,7 @@ function locationForExhibition(exhibition) {
         if (cityNames.length <= 2) {
           return cityNames.join(", ");
         } else {
-          return `${cityNames.slice(0, 2).join(", ")} 등 ${cityNames.length}곳`;
+          return `${cityNames.slice(0, 2).join(", ")} 등 ${cityNames.length}개 도시`;
         }
       } else {
         if (cityNames.length <= 2) {
@@ -459,6 +460,25 @@ function renderCarousel(items) {
   });
 }
 
+function updateLightboxNav() {
+  const lightbox = qs("#lightbox");
+  if (!lightbox || lightbox.classList.contains("hidden") || !state.feedItems.length) return;
+  const img = qs("#lightbox-image");
+  const currentSrc = img?.src || "";
+  const idx = state.feedItems.findIndex((i) => currentSrc.endsWith(i.photo.webp_url));
+  const prevBtn = qs("#lightbox-prev");
+  const nextBtn = qs("#lightbox-next");
+  if (prevBtn) prevBtn.style.display = (idx <= 0) ? "none" : "";
+  if (nextBtn) {
+    const isLast = idx === -1 || (idx >= state.feedItems.length - 1 && state.exhausted);
+    nextBtn.style.display = isLast ? "none" : "";
+  }
+  if (idx !== -1 && idx < state.feedItems.length - 1) {
+    const nImg = new Image();
+    nImg.src = state.feedItems[idx + 1].photo.webp_url;
+  }
+}
+
 function openLightbox(item, direction) {
   const lightbox = qs("#lightbox");
   const image = qs("#lightbox-image");
@@ -476,7 +496,10 @@ function openLightbox(item, direction) {
   const prevBtn = qs("#lightbox-prev");
   const nextBtn = qs("#lightbox-next");
   if (prevBtn) prevBtn.style.display = (idx <= 0) ? "none" : "";
-  if (nextBtn) nextBtn.style.display = (idx === -1 || idx >= state.feedItems.length - 1) ? "none" : "";
+  if (nextBtn) {
+    const isLast = idx === -1 || (idx >= state.feedItems.length - 1 && state.exhausted);
+    nextBtn.style.display = isLast ? "none" : "";
+  }
 
   lightbox.classList.remove("hidden");
   track("open_lightbox", { exhibition_slug: item.exhibition_slug });
@@ -488,6 +511,10 @@ function openLightbox(item, direction) {
   if (idx !== -1 && idx < state.feedItems.length - 1) {
     const nImg = new Image();
     nImg.src = state.feedItems[idx + 1].photo.webp_url;
+  }
+
+  if (idx !== -1 && idx >= state.feedItems.length - 5 && !state.exhausted) {
+    loadFeed();
   }
 }
 
@@ -646,46 +673,56 @@ async function loadFeed(reset = false) {
     state.cursor = null;
     state.exhausted = false;
     state.loading = false;
+    state.feedPromise = null;
     state.feedItems = [];
     renderFeed([], true);
     // Remove any existing empty state
     grid.querySelector(".feed-empty-state")?.remove();
   }
-  if (state.loading || state.exhausted) return;
+  if (state.exhausted) return;
+  if (state.loading && state.feedPromise) {
+    await state.feedPromise;
+    return;
+  }
   state.loading = true;
-  const cursor = state.cursor ? `?cursor=${state.cursor}` : "";
-  let payload = { items: [], next_cursor: null };
-  let fetchError = false;
-  try {
-    payload = await requestJson(`/api/public/feed${cursor}`);
-  } catch {
-    fetchError = true;
-    payload = { items: [], next_cursor: null };
-  }
-  // Deduplicate by photo id to prevent double-render on observer re-trigger
-  const existingIds = new Set(state.feedItems.map((i) => i.photo.id));
-  const newItems = (payload.items || []).filter((i) => !existingIds.has(i.photo.id));
-  state.feedItems = [...state.feedItems, ...newItems];
-  if (newItems.length) renderFeed(newItems);
-  // Carousel is handled separately on home page; only update here for non-home pages
-  if (page !== "home") renderCarousel(state.feedItems);
-  state.cursor = payload.next_cursor;
-  state.exhausted = !payload.next_cursor;
-  state.loading = false;
-  const sentinel = qs("#feed-sentinel");
-  if (sentinel) sentinel.style.display = state.exhausted ? "none" : "block";
+  state.feedPromise = (async () => {
+    const cursor = state.cursor ? `?cursor=${state.cursor}` : "";
+    let payload = { items: [], next_cursor: null };
+    let fetchError = false;
+    try {
+      payload = await requestJson(`/api/public/feed${cursor}`);
+    } catch {
+      fetchError = true;
+      payload = { items: [], next_cursor: null };
+    }
+    // Deduplicate by photo id to prevent double-render on observer re-trigger
+    const existingIds = new Set(state.feedItems.map((i) => i.photo.id));
+    const newItems = (payload.items || []).filter((i) => !existingIds.has(i.photo.id));
+    state.feedItems = [...state.feedItems, ...newItems];
+    if (newItems.length) renderFeed(newItems);
+    // Carousel is handled separately on home page; only update here for non-home pages
+    if (page !== "home") renderCarousel(state.feedItems);
+    state.cursor = payload.next_cursor;
+    state.exhausted = !payload.next_cursor;
+    state.loading = false;
+    const sentinel = qs("#feed-sentinel");
+    if (sentinel) sentinel.style.display = state.exhausted ? "none" : "block";
 
-  // Show empty state only after the first batch completes with no items
-  if (state.exhausted && state.feedItems.length === 0 && !grid.querySelector(".feed-empty-state")) {
-    const msg = fetchError
-      ? (state.lang === "ko" ? "네트워크 오류가 발생했습니다. 다시 시도해주세요." : "A network error occurred. Please try again.")
-      : (state.lang === "ko" ? "아직 업로드된 사진이 없습니다." : "No photos yet.");
-    const empty = document.createElement("p");
-    empty.className = "feed-empty-state";
-    empty.style.cssText = "color:var(--muted);padding:48px 0;text-align:center;font-size:15px;grid-column:1/-1;";
-    empty.textContent = msg;
-    grid.appendChild(empty);
-  }
+    // Show empty state only after the first batch completes with no items
+    if (state.exhausted && state.feedItems.length === 0 && !grid.querySelector(".feed-empty-state")) {
+      const msg = fetchError
+        ? (state.lang === "ko" ? "네트워크 오류가 발생했습니다. 다시 시도해주세요." : "A network error occurred. Please try again.")
+        : (state.lang === "ko" ? "아직 업로드된 사진이 없습니다." : "No photos yet.");
+      const empty = document.createElement("p");
+      empty.className = "feed-empty-state";
+      empty.style.cssText = "color:var(--muted);padding:48px 0;text-align:center;font-size:15px;grid-column:1/-1;";
+      empty.textContent = msg;
+      grid.appendChild(empty);
+    }
+    updateLightboxNav();
+  })();
+  await state.feedPromise;
+  state.feedPromise = null;
 }
 
 function setupFeedObserver() {
@@ -1266,12 +1303,20 @@ function setupGlobalActions() {
     const idx = state.feedItems.findIndex((i) => currentSrc.endsWith(i.photo.webp_url));
     if (idx > 0) openLightbox(state.feedItems[idx - 1], 'prev');
   });
-  qs("#lightbox-next")?.addEventListener("click", () => {
+  qs("#lightbox-next")?.addEventListener("click", async () => {
     if (!state.feedItems.length) return;
     const img = qs("#lightbox-image");
     const currentSrc = img?.src || "";
-    const idx = state.feedItems.findIndex((i) => currentSrc.endsWith(i.photo.webp_url));
-    if (idx >= 0 && idx < state.feedItems.length - 1) openLightbox(state.feedItems[idx + 1], 'next');
+    let idx = state.feedItems.findIndex((i) => currentSrc.endsWith(i.photo.webp_url));
+    if (idx >= state.feedItems.length - 1 && !state.exhausted) {
+      await loadFeed();
+      idx = state.feedItems.findIndex((i) => currentSrc.endsWith(i.photo.webp_url));
+    }
+    if (idx >= 0 && idx < state.feedItems.length - 1) {
+      openLightbox(state.feedItems[idx + 1], 'next');
+    } else {
+      updateLightboxNav();
+    }
   });
 
   // Keyboard: Esc to close, arrow keys to navigate
