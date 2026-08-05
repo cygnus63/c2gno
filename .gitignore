@@ -5,9 +5,13 @@ __pycache__/
 .DS_Store
 .env*
 data/sqlite/*.db
+data/backups/
+backups/
+*.db
+*.tar.gz
+*.sql
 storage/originals/*
 storage/derived/
-*.db
 backend/storage_temp/
 storage/
 c2gno_browser_test_report.md
