@@ -11,7 +11,7 @@ ENV_FILE=".env"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 BACKUP_NAME="c2gno_backup_$TIMESTAMP"
 BACKUP_PATH="$BACKUP_DIR/$BACKUP_NAME"
-KEEP_DAYS=7
+KEEP_DAYS=30
 
 echo "Starting backup process..."
 
