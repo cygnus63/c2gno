@@ -1,26 +1,17 @@
-const storageKey = "c2gno.admin.token";
-
-function getToken() { return window.localStorage.getItem(storageKey); }
-function clearToken() { window.localStorage.removeItem(storageKey); }
+import { fetchJson } from "/assets/visitor/request.js";
+import "/assets/visitor/dialogs.js";
+window.localStorage.removeItem("c2gno.admin.token");
 
 async function api(path, options = {}) {
-  const token = getToken();
   const headers = new Headers(options.headers || {});
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(path, { credentials: "same-origin", ...options, headers });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    // Pydantic 422 returns detail as an array of validation errors
-    let msg;
-    if (Array.isArray(payload.detail)) {
-      msg = payload.detail.map((e) => e.msg || JSON.stringify(e)).join(" / ");
-    } else {
-      msg = payload.detail || "요청에 실패했습니다.";
+  try {
+    return await fetchJson(path, { ...options, headers });
+  } catch (error) {
+    if (error.status === 401 && !path.endsWith('/auth/login')) {
+      if (!document.querySelector('#login-form')) window.location.replace('/admin/');
     }
-    throw new Error(msg);
+    throw error;
   }
-  if (response.status === 204) return null;
-  return response.json();
 }
 
 function escapeHtml(value) {
@@ -37,10 +28,11 @@ function showToast(message, type = "success") {
   if (!toast) {
     toast = document.createElement("div");
     toast.id = "admin-toast";
+    toast.setAttribute("role", "status");
     toast.style.cssText = `
       position:fixed; bottom:28px; left:50%; transform:translateX(-50%) translateY(12px);
       z-index:9999; padding:12px 20px; border-radius:999px;
-      font-size:14px; font-weight:700; white-space:nowrap;
+      font-size:14px; font-weight:700; white-space:normal; max-width:calc(100vw - 32px); overflow-wrap:anywhere;
       box-shadow:0 8px 24px rgba(0,0,0,0.14);
       opacity:0; transition:opacity 0.22s ease, transform 0.22s ease;
       pointer-events:none;
@@ -48,8 +40,8 @@ function showToast(message, type = "success") {
     document.body.appendChild(toast);
   }
   toast.textContent = message;
-  toast.style.background = type === "error" ? "#dc2626" : "#191919";
-  toast.style.color = "#ffffff";
+  toast.style.background = type === "error" ? "#b91c1c" : "var(--primary-bg)";
+  toast.style.color = "var(--primary-fg)";
   requestAnimationFrame(() => {
     toast.style.opacity = "1";
     toast.style.transform = "translateX(-50%) translateY(0)";
@@ -62,12 +54,17 @@ function showToast(message, type = "success") {
 }
 
 document.querySelector("#logout-button")?.addEventListener("click", async () => {
+  const button = document.querySelector('#logout-button');
+  if (button.disabled) return;
+  button.disabled = true;
   try {
-    // Server-side: expire the HttpOnly cookie
-    await fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin" });
-  } catch { /* ignore network errors on logout */ }
-  clearToken();
-  window.location.href = "/admin/";
+    await api('/api/admin/auth/logout', { method: 'POST' });
+    window.location.replace('/admin/');
+  } catch (error) {
+    showToast(error.message + ' 로그아웃되지 않았습니다.', 'error');
+  } finally {
+    button.disabled = false;
+  }
 });
 
 // Setup Tabs
@@ -83,21 +80,44 @@ document.querySelectorAll(".admin-tab").forEach((tab) => {
 });
 
 async function ensureSession() {
-  if (!getToken()) {
-    window.location.href = "/admin/";
-    return;
-  }
   try {
     await api("/api/admin/me");
     loadSettings();
-  } catch {
-    clearToken();
-    window.location.href = "/admin/";
+  } catch (error) {
+    if (error.status === 401) {
+      window.location.replace('/admin/');
+    } else showToast(error.message, 'error');
   }
 }
 
 // Bot Settings Logic
+function setSettingsReady(ready) {
+  document.querySelectorAll("#bot-settings-form [type='submit'], #auto-backup-form [type='submit']")
+    .forEach(button => { button.disabled = !ready; });
+}
+
+function showSettingsState(message, { error = false, retry = false } = {}) {
+  const state = document.querySelector("#settings-load-state");
+  if (!state) return;
+  state.className = `admin-list-state${error ? " error" : ""}${message ? "" : " hidden"}`;
+  state.replaceChildren();
+  if (!message) return;
+  const text = document.createElement("span");
+  text.textContent = message;
+  state.appendChild(text);
+  if (retry) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-secondary btn-sm";
+    button.textContent = "다시 시도";
+    button.addEventListener("click", loadSettings, { once: true });
+    state.appendChild(button);
+  }
+}
+
 async function loadSettings() {
+  setSettingsReady(false);
+  showSettingsState("설정을 불러오는 중...");
   try {
     const data = await api("/api/admin/content");
     const settings = data.items.filter(item => item.key.startsWith("system."));
@@ -114,53 +134,40 @@ async function loadSettings() {
         bInput.value = setting.value_en;
       }
     });
+    showSettingsState("");
+    setSettingsReady(true);
   } catch (err) {
-    showToast("설정을 불러오는데 실패했습니다.", "error");
+    showSettingsState(err.message || "설정을 불러오지 못했습니다.", { error: true, retry: true });
+  }
+}
+
+async function saveSettingsForm(form, successMessage) {
+  const button = form.querySelector('[type="submit"]');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const items = Object.fromEntries(new FormData(form).entries());
+    await api("/api/admin/content/system", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items }),
+    });
+    showToast(successMessage);
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    button.disabled = false;
   }
 }
 
 document.querySelector("#bot-settings-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const formData = new FormData(e.target);
-  const updates = [];
-  
-  for (let [key, value] of formData.entries()) {
-    updates.push(api("/api/admin/content", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key, value_ko: value, value_en: value })
-    }));
-  }
-
-  try {
-    await Promise.all(updates);
-    await api("/api/admin/system/reload-scheduler", { method: "POST" });
-    showToast("설정이 저장되었습니다.");
-  } catch (err) {
-    showToast(err.message, "error");
-  }
+  await saveSettingsForm(e.target, "설정이 저장되었습니다.");
 });
 
 document.querySelector("#auto-backup-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const formData = new FormData(e.target);
-  const updates = [];
-  
-  for (let [key, value] of formData.entries()) {
-    updates.push(api("/api/admin/content", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key, value_ko: value, value_en: value })
-    }));
-  }
-
-  try {
-    await Promise.all(updates);
-    await api("/api/admin/system/reload-scheduler", { method: "POST" });
-    showToast("자동 백업 설정이 저장되었습니다.");
-  } catch (err) {
-    showToast(err.message, "error");
-  }
+  await saveSettingsForm(e.target, "자동 백업 설정이 저장되었습니다.");
 });
 
 document.querySelector("#btn-test-telegram")?.addEventListener("click", async () => {
@@ -181,10 +188,13 @@ document.querySelector("#btn-test-telegram")?.addEventListener("click", async ()
 async function loadBackups() {
   const list = document.querySelector("#backup-list");
   if (!list) return;
+  list.innerHTML = '<tr><td colspan="4"><div class="admin-list-state" role="status">백업 목록을 불러오는 중...</div></td></tr>';
   try {
     const data = await api("/api/admin/backups");
     renderBackups(data.items || []);
   } catch (err) {
+    list.innerHTML = '<tr><td colspan="4"><div class="admin-list-state" role="status"><span>백업 목록을 불러오지 못했습니다.</span><button type="button">다시 시도</button></div></td></tr>';
+    list.querySelector('button').addEventListener('click', loadBackups, { once: true });
     showToast(err.message, "error");
   }
 }
@@ -194,7 +204,7 @@ function renderBackups(backups) {
   if (!list) return;
 
   if (!backups.length) {
-    list.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:24px; color:var(--muted);">생성된 백업이 없습니다.</td></tr>`;
+    list.innerHTML = '<tr><td colspan="4"><div class="admin-list-state" role="status">생성된 백업이 없습니다.</div></td></tr>';
     return;
   }
 
@@ -208,11 +218,11 @@ function renderBackups(backups) {
   }
 
   list.innerHTML = backups.map((b) => `
-    <tr style="border-bottom:1px solid var(--border);">
-      <td style="padding:12px 16px;"><strong>${escapeHtml(b.filename)}</strong></td>
-      <td style="padding:12px 16px; color:var(--text-secondary);">${formatBytes(b.size)}</td>
-      <td style="padding:12px 16px; color:var(--text-secondary);">${new Date(b.created_at).toLocaleString()}</td>
-      <td style="padding:12px 16px; text-align:right;">
+    <tr style="border-bottom:1px solid var(--line);">
+      <td data-label="파일명" style="padding:12px 16px;"><strong>${escapeHtml(b.filename)}</strong></td>
+      <td data-label="크기" style="padding:12px 16px; color:var(--muted);">${formatBytes(b.size)}</td>
+      <td data-label="생성 일시" style="padding:12px 16px; color:var(--muted);">${new Date(b.created_at).toLocaleString()}</td>
+      <td data-label="작업" class="backup-actions" style="padding:12px 16px; text-align:right;">
         <button class="btn btn-ghost btn-sm" data-action="download-backup" data-filename="${escapeHtml(b.filename)}">
           내보내기
         </button>
@@ -228,8 +238,10 @@ function renderBackups(backups) {
 
   list.querySelectorAll("[data-action='restore-backup']").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
       const filename = btn.dataset.filename;
       if (!confirm(`정말로 '${filename}' 시점으로 복구하시겠습니까?\n이후 업로드된 데이터는 모두 손실됩니다!`)) return;
+      btn.disabled = true;
       showToast("복구를 진행합니다. 시간이 다소 소요될 수 있습니다...");
       try {
         await api(`/api/admin/backups/${encodeURIComponent(filename)}/restore`, { method: "POST" });
@@ -237,6 +249,8 @@ function renderBackups(backups) {
         setTimeout(() => window.location.reload(), 1500);
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
       }
     });
   });
@@ -300,6 +314,10 @@ document.querySelector("#btn-create-backup")?.addEventListener("click", async ()
 });
 
 ensureSession();
+
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) ensureSession();
+});
 
 // Theme Toggle
 const themeToggle = document.querySelector("#theme-toggle");

@@ -69,6 +69,8 @@ app.add_middleware(
 
 app.include_router(admin_router)
 app.include_router(public_router)
+from .routes.cities import router as cities_router
+app.include_router(cities_router)
 
 BOT_REGEX = re.compile(r"(bot|crawler|spider|slurp|facebookexternalhit|whatsapp|google|bing|yandex|duckduckgo|lighthouse)", re.IGNORECASE)
 ATTACK_PATH_REGEX = re.compile(r"(\.env|\.git|wp-admin|phpmyadmin|config\.php|\.sql|aws)", re.IGNORECASE)

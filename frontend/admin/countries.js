@@ -619,7 +619,7 @@ export const COUNTRY_DATA = {
     "nameKo": "한국",
     "iso2": "kr"
   },
-  "": {
+  "XKX": {
     "nameEn": "Kosovo",
     "nameKo": "코소보",
     "iso2": "xk"

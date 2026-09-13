@@ -1,14 +1,19 @@
-import "./app.js";
-import { COUNTRY_DATA } from "./countries.js";
+import "./app.js?v=20260910";
+import { COUNTRY_DATA } from "./countries.js?v=20260910";
+import { showNotice } from "./status.js";
 
-// cities.js (~9MB) is loaded lazily only when coordinate fallback is needed
-let _CITIES_DATA = null;
-async function getCitiesData() {
-  if (!_CITIES_DATA) {
-    const mod = await import("./cities.js");
-    _CITIES_DATA = mod.CITIES_DATA;
+const _citiesCache = {};
+async function getCitiesData(iso2) {
+  if (!_citiesCache[iso2]) {
+    try {
+      const res = await fetch(`/api/public/cities?country=${iso2}`);
+      if (res.ok) _citiesCache[iso2] = await res.json();
+      else _citiesCache[iso2] = [];
+    } catch {
+      _citiesCache[iso2] = [];
+    }
   }
-  return _CITIES_DATA;
+  return _citiesCache[iso2];
 }
 
 /**
@@ -25,7 +30,7 @@ const REGIONAL_GEO_URL = (iso2) =>
 
 const CONTINENTS_CONFIG = {
   all: { center: [68, 48], scale: 2.0 },
-  asia: { center: [90, 30], scale: 2.3 },
+  asia: { center: [127.5, 36.5], scale: 6.0 },
   europe: { center: [15, 52], scale: 3.2 },
   africa: { center: [20, 3], scale: 2.2 },
   "north-america": { center: [-100, 45], scale: 2.1 },
@@ -227,6 +232,7 @@ class WorldMap {
       );
     } catch (err) {
       console.error("Failed to fetch exhibitions", err);
+      showNotice(document.querySelector('.map-wrapper'), getLang() === 'ko' ? "전시 목록을 불러오지 못했습니다." : "Failed to load exhibitions.");
     }
   }
 
@@ -252,19 +258,14 @@ class WorldMap {
     };
   }
 
-  findCityCoordinates(countryId, cityName) {
-    const country = COUNTRY_DATA[countryId];
-    if (!country?.iso2 || !cityName) return null;
-    // Return a placeholder; actual lookup is done asynchronously below
-    return null;
-  }
+
 
   async findCityCoordinatesAsync(countryId, cityName) {
     const country = COUNTRY_DATA[countryId];
     if (!country?.iso2 || !cityName) return null;
 
-    const citiesData = await getCitiesData();
-    const cities = citiesData[country.iso2.toUpperCase()] || [];
+    const iso2 = country.iso2.toUpperCase();
+    const cities = await getCitiesData(iso2);
     const targetName = normalizeName(cityName);
     const match = cities.find((city) => normalizeName(city.name) === targetName);
 
@@ -281,6 +282,7 @@ class WorldMap {
       this.openDeepLinkedExhibition();
     } catch (err) {
       console.warn("Could not load world TopoJSON", err);
+      showNotice(document.querySelector('.map-wrapper'), getLang() === 'ko' ? "지도 데이터를 불러오지 못했습니다." : "Failed to load map data.");
     }
   }
 
@@ -550,11 +552,19 @@ class WorldMap {
       .on("click", (event) => {
         event.stopPropagation();
         
-        // On touch devices, tapping a pin shouldn't instantly navigate if it's the first tap
-        // (which also triggers mouseenter). Let the user read the tooltip and click the link inside.
-        if (isTouchDevice()) return;
-
-        if (group.length === 1) window.location.href = exhibitionUrl(group[0].slug);
+        if (isTouchDevice()) {
+          const now = Date.now();
+          const lastTap = pin.node().dataset.lastTap;
+          if (lastTap && now - parseInt(lastTap, 10) < 3000) {
+            if (group.length === 1) window.location.href = exhibitionUrl(group[0].slug);
+          } else {
+            pin.node().dataset.lastTap = now;
+            this.showPinTooltip(event, group);
+            return;
+          }
+        } else {
+          if (group.length === 1) window.location.href = exhibitionUrl(group[0].slug);
+        }
       });
 
     pin.append("rect")

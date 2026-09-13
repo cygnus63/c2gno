@@ -65,13 +65,16 @@ async def send_login_alert(email: str, success: bool, ip: str) -> None:
     )
     await send_telegram_message(message, "login")
 
+from .ua_parser import parse_user_agent
+
 async def send_visitor_alert(ip: str, path: str, user_agent: str, is_bot: bool) -> None:
     bot_status = "🤖 Bot" if is_bot else "👤 Human"
+    parsed_ua = parse_user_agent(user_agent)
     message = (
         f"👀 <b>New Visitor Logged</b>\n\n"
         f"<b>IP:</b> {ip}\n"
         f"<b>Path:</b> {path}\n"
         f"<b>Type:</b> {bot_status}\n"
-        f"<b>Agent:</b> {user_agent}\n"
+        f"<b>Agent:</b> {parsed_ua}\n"
     )
     await send_telegram_message(message, "visitor")

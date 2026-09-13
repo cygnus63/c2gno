@@ -1,12 +1,14 @@
-import { COUNTRY_DATA } from "./countries.js";
+import { showNotice, clearNotice } from "./status.js";
+import { fetchJson } from "./request.js";
+import "./dialogs.js";
+import { COUNTRY_DATA } from "./countries.js?v=20260910";
 
-const ADMIN_TOKEN_KEY = "c2gno.admin.token";
+localStorage.removeItem("c2gno.admin.token");
 const slug = document.body.dataset.slug;
 
 const state = {
   theme: localStorage.getItem("c2gno.theme") || "light",
   lang: localStorage.getItem("c2gno.lang") || "ko",
-  adminToken: localStorage.getItem(ADMIN_TOKEN_KEY) || "",
   adminIdentity: null,
   exhibition: null,
   editMode: localStorage.getItem("c2gno.admin.editMode") === "true",
@@ -14,7 +16,7 @@ const state = {
 
 const t = {
   ko: {
-    statusActive: "진행 중", statusEnded: "종료", statusHidden: "숨김",
+    statusActive: "진행 중", statusEnded: "종료", statusHidden: "비공개",
     uploadDrop: "사진을 드래그하거나 클릭해서 선택",
     uploadSupport: "JPG, PNG, HEIC 지원 · 여러 장 선택 가능",
     errNoFile: "파일을 선택해주세요.",
@@ -28,6 +30,22 @@ const t = {
     adminUploadPhotos: "사진 업로드",
     adminDelete: "삭제",
     adminSave: "저장",
+    adminMode: "관리자 모드",
+    adminLogin: "관리자 로그인",
+    adminSignIn: "로그인",
+    fieldEmail: "이메일",
+    fieldPassword: "비밀번호",
+    fieldTitleKo: "한글 제목",
+    fieldTitleEn: "영문 제목",
+    fieldSlug: "URL 경로",
+    fieldStatus: "상태",
+    fieldGallery: "갤러리 표시",
+    fieldSortOrder: "정렬 순서",
+    fieldDescriptionKo: "한글 설명",
+    fieldDescriptionEn: "영문 설명",
+    valueShow: "표시",
+    valueHide: "숨김",
+    uploadWait: "업로드 중...",
     closeMenu: "메뉴 닫기", openMenu: "메뉴 열기",
     close: "닫기", prev: "이전", next: "다음"
   },
@@ -46,6 +64,22 @@ const t = {
     adminUploadPhotos: "Upload Photos",
     adminDelete: "Delete",
     adminSave: "Save Changes",
+    adminMode: "Admin Mode",
+    adminLogin: "로그인",
+    adminSignIn: "로그인",
+    fieldEmail: "Email",
+    fieldPassword: "Password",
+    fieldTitleKo: "Korean Title",
+    fieldTitleEn: "English Title",
+    fieldSlug: "URL Slug",
+    fieldStatus: "Status",
+    fieldGallery: "Show in Gallery",
+    fieldSortOrder: "Sort Order",
+    fieldDescriptionKo: "Korean Description",
+    fieldDescriptionEn: "English Description",
+    valueShow: "Show",
+    valueHide: "Hide",
+    uploadWait: "Uploading...",
     closeMenu: "Close menu", openMenu: "Open menu",
     close: "Close", prev: "Previous", next: "Next"
   }
@@ -149,7 +183,7 @@ function renderAdminDock() {
   } else {
     dock.innerHTML = `
       <div class="admin-dock-copy">
-        <strong>Admin Mode</strong>
+        <strong>${i18n().adminMode}</strong>
         <span>${escapeHtml(state.adminIdentity.email)}</span>
       </div>
       <div class="admin-dock-separator"></div>
@@ -186,37 +220,29 @@ async function requestJson(path, options = {}) {
   if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (options.auth && state.adminToken) {
-    headers.set("Authorization", `Bearer ${state.adminToken}`);
+  return fetchJson(path, { ...options, headers });
+}
+
+async function submitOnce(form, action) {
+  if (form.dataset.submitting === "true") return;
+  const button = form.querySelector('[type="submit"]');
+  form.dataset.submitting = "true";
+  form.setAttribute("aria-busy", "true");
+  if (button) button.disabled = true;
+  try {
+    return await action();
+  } finally {
+    delete form.dataset.submitting;
+    form.setAttribute("aria-busy", "false");
+    if (button) button.disabled = false;
   }
-  const response = await fetch(path, { credentials: "same-origin", ...options, headers });
-  if (!response.ok) {
-    let detail = "Request failed";
-    try {
-      const payload = await response.json();
-      // Pydantic 422 returns detail as an array of validation errors
-      if (Array.isArray(payload.detail)) {
-        detail = payload.detail.map((e) => e.msg || JSON.stringify(e)).join(" / ");
-      } else {
-        detail = payload.detail || detail;
-      }
-    } catch {
-      detail = response.statusText || detail;
-    }
-    throw new Error(detail);
-  }
-  if (response.status === 204) return null;
-  return response.json();
 }
 
 async function verifyAdminSession() {
-  if (!state.adminToken) return;
   try {
     state.adminIdentity = await requestJson("/api/admin/me", { auth: true });
-  } catch {
-    state.adminToken = "";
+  } catch (error) {
     state.adminIdentity = null;
-    localStorage.removeItem(ADMIN_TOKEN_KEY);
   }
 }
 
@@ -261,7 +287,8 @@ function buildPhotoCard(photo, title) {
 function exhibitionHtml(exhibition) {
   const title = state.lang === "en" ? exhibition.title_en : exhibition.title_ko;
   const description = state.lang === "en" ? exhibition.description_en : exhibition.description_ko;
-  const photos = [...exhibition.photos].reverse().map((photo) => buildPhotoCard(photo, title)).join("");
+  const photosHTML = [...(exhibition.photos || [])].reverse().map((photo) => buildPhotoCard(photo, title)).join("");
+  const photos = photosHTML || `<div style="grid-column: 1 / -1; padding: 40px 0; color: var(--muted);">${state.lang === 'ko' ? '아직 업로드된 사진이 없습니다.' : 'No photos available yet.'}</div>`;
   
   let locationStr = "";
   if (exhibition.locations && exhibition.locations.length > 0) {
@@ -509,8 +536,12 @@ function bindPageActions() {
   qs("#lightbox-next")?.addEventListener("click", () => {
     if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
   });
-  document.addEventListener("keydown", (event) => {
+  if (window._exhibitionKeydownHandler) {
+    document.removeEventListener("keydown", window._exhibitionKeydownHandler);
+  }
+  window._exhibitionKeydownHandler = (event) => {
     if (event.repeat) return;
+    const lightbox = qs("#lightbox");
     if (!lightbox || lightbox.classList.contains("hidden")) return;
     
     if (event.key === "Escape") closeLightbox();
@@ -522,7 +553,8 @@ function bindPageActions() {
       event.preventDefault();
       if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
     }
-  });
+  };
+  document.addEventListener("keydown", window._exhibitionKeydownHandler);
 
   // Touch Gestures for Lightbox: Swipe + Pinch-to-Zoom + Double-tap
   let touchStartX = 0;
@@ -666,7 +698,7 @@ function setupRevealHeader() {
 function openAdminModal(title, body) {
   qs("#admin-modal-content").innerHTML = `
     <header class="admin-modal-header">
-      <p class="eyebrow">Admin Mode</p>
+      <p class="eyebrow">${i18n().adminMode}</p>
       <h2>${escapeHtml(title)}</h2>
     </header>
     ${body}
@@ -684,46 +716,46 @@ function exhibitionFormHtml() {
     <form id="admin-exhibition-form" class="admin-form">
       <div class="admin-form-row">
         <div class="admin-field">
-          <label class="admin-field-label">Title (KO)</label>
+          <label class="admin-field-label">${i18n().fieldTitleKo}</label>
           <input class="admin-field-input" name="title_ko" value="${escapeHtml(ex.title_ko)}" placeholder="${state.lang === 'ko' ? '한국어 제목' : 'Korean title'}" required />
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Title (EN)</label>
+          <label class="admin-field-label">${i18n().fieldTitleEn}</label>
           <input class="admin-field-input" name="title_en" value="${escapeHtml(ex.title_en)}" placeholder="English title" required />
         </div>
       </div>
       <div class="admin-form-row triple">
         <div class="admin-field">
-          <label class="admin-field-label">Slug</label>
+          <label class="admin-field-label">${i18n().fieldSlug}</label>
           <input class="admin-field-input" name="slug" value="${escapeHtml(ex.slug)}" placeholder="my-exhibition" pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$" required />
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Status</label>
+          <label class="admin-field-label">${i18n().fieldStatus}</label>
           <select class="admin-field-input" name="status">
-            ${["ACTIVE", "ENDED", "HIDDEN"].map((s) => `<option value="${s}" ${ex.status === s ? "selected" : ""}>${s}</option>`).join("")}
+            ${["ACTIVE", "ENDED", "HIDDEN"].map((s) => `<option value="${s}" ${ex.status === s ? "selected" : ""}>${statusLabel(s)}</option>`).join("")}
           </select>
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Show in Gallery</label>
+          <label class="admin-field-label">${i18n().fieldGallery}</label>
           <select class="admin-field-input" name="show_in_gallery">
-            <option value="true" ${ex.show_in_gallery ? "selected" : ""}>Yes</option>
-            <option value="false" ${!ex.show_in_gallery ? "selected" : ""}>No</option>
+            <option value="true" ${ex.show_in_gallery ? "selected" : ""}>${i18n().valueShow}</option>
+            <option value="false" ${!ex.show_in_gallery ? "selected" : ""}>${i18n().valueHide}</option>
           </select>
         </div>
       </div>
       <div class="admin-form-row">
         <div class="admin-field">
-          <label class="admin-field-label">Sort Order</label>
+          <label class="admin-field-label">${i18n().fieldSortOrder}</label>
           <input class="admin-field-input" name="sort_order" type="number" min="0" value="${escapeHtml(String(ex.sort_order))}" placeholder="${state.lang === 'ko' ? '자동' : 'Auto'}" required />
         </div>
       </div>
       <div class="admin-form-row">
         <div class="admin-field">
-          <label class="admin-field-label">Description (KO)</label>
+          <label class="admin-field-label">${i18n().fieldDescriptionKo}</label>
           <textarea class="admin-field-input" name="description_ko" rows="3" placeholder="${state.lang === 'ko' ? '한국어 설명' : 'Korean description'}">${escapeHtml(ex.description_ko || "")}</textarea>
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Description (EN)</label>
+          <label class="admin-field-label">${i18n().fieldDescriptionEn}</label>
           <textarea class="admin-field-input" name="description_en" rows="3" placeholder="English description">${escapeHtml(ex.description_en || "")}</textarea>
         </div>
       </div>
@@ -753,7 +785,7 @@ function uploadFormHtml() {
       <div id="admin-upload-preview" class="admin-upload-preview"></div>
       <div id="admin-upload-progress-wrap" style="display:none;margin-bottom:16px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span style="font-size:12px;font-weight:600;color:var(--muted);">Uploading...</span>
+          <span style="font-size:12px;font-weight:600;color:var(--muted);">${i18n().uploadWait}</span>
           <span id="admin-upload-progress-label" style="font-size:12px;font-weight:700;color:var(--ink);">0%</span>
         </div>
         <div style="height:4px;background:var(--surface-2);border-radius:100px;overflow:hidden;">
@@ -769,12 +801,24 @@ function uploadFormHtml() {
 
 function openLoginModal() {
   openAdminModal(
-    "Hidden Login",
+    i18n().adminLogin,
     `
       <form id="admin-login-form" class="admin-form">
-        <label><span>Email</span><input name="email" type="email" required /></label>
-        <label><span>Password</span><input name="password" type="password" required /></label>
-        <button type="submit" class="button">Login</button>
+        <div class="admin-form-row">
+          <div class="admin-field">
+            <label class="admin-field-label" for="admin-login-email">${i18n().fieldEmail}</label>
+            <input id="admin-login-email" class="admin-field-input" name="email" type="email" placeholder="admin@example.com" autocomplete="email" required />
+          </div>
+        </div>
+        <div class="admin-form-row">
+          <div class="admin-field">
+            <label class="admin-field-label" for="admin-login-password">${i18n().fieldPassword}</label>
+            <input id="admin-login-password" class="admin-field-input" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required />
+          </div>
+        </div>
+        <div class="admin-form-actions">
+          <button type="submit" class="admin-btn-primary">${i18n().adminSignIn}</button>
+        </div>
       </form>
     `
   );
@@ -786,16 +830,16 @@ async function refreshCurrentExhibition() {
 
 async function handleLogin(form) {
   const formData = new FormData(form);
-  const result = await requestJson("/api/admin/auth/login", {
+  await requestJson("/api/admin/auth/login", {
     method: "POST",
     body: JSON.stringify({
       email: formData.get("email"),
       password: formData.get("password"),
     }),
   });
-  state.adminToken = "true";
-  localStorage.setItem(ADMIN_TOKEN_KEY, state.adminToken);
-  verifyAdminSession();
+  await verifyAdminSession();
+  if (!state.adminIdentity) throw new Error(i18n().errNetwork);
+  closeAdminModal();
   await refreshCurrentExhibition();
 }
 
@@ -809,6 +853,7 @@ async function handleEdit(form) {
     auth: true,
     body: JSON.stringify(payload),
   });
+  closeAdminModal();
   await refreshCurrentExhibition();
 }
 
@@ -828,7 +873,6 @@ async function handleUpload(form) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/api/admin/exhibitions/${state.exhibition.id}/photos`);
-    xhr.setRequestHeader("Authorization", `Bearer ${state.adminToken}`);
     xhr.upload.addEventListener("progress", (e) => {
       if (!e.lengthComputable) return;
       const pct = Math.round((e.loaded / e.total) * 100);
@@ -887,18 +931,14 @@ function bindAdminActions() {
         applyPreferences();
         return;
       } else if (event.target.closest(".js-admin-logout")) {
-        try {
-          await fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin" });
-        } catch { /* ignore network error */ }
-        state.adminToken = "";
+        await requestJson("/api/admin/auth/logout", { method: "POST", auth: true });
         state.adminIdentity = null;
-        localStorage.removeItem(ADMIN_TOKEN_KEY);
         applyPreferences();
         return;
       } else if (event.target.closest(".js-admin-edit-exhibition")) {
-        openAdminModal("Edit Exhibition", exhibitionFormHtml());
+        openAdminModal(i18n().adminEditExhibition, exhibitionFormHtml());
       } else if (event.target.closest(".js-admin-upload")) {
-        openAdminModal("Upload Photos", uploadFormHtml());
+        openAdminModal(i18n().adminUploadPhotos, uploadFormHtml());
         // File preview on selection
         const input = document.getElementById("admin-upload-input");
         const preview = document.getElementById("admin-upload-preview");
@@ -928,16 +968,16 @@ function bindAdminActions() {
     try {
       if (event.target.matches("#admin-login-form")) {
         event.preventDefault();
-        await handleLogin(event.target);
+        await submitOnce(event.target, () => handleLogin(event.target));
       }
       if (event.target.matches("#admin-exhibition-form")) {
         event.preventDefault();
-        await handleEdit(event.target);
+        await submitOnce(event.target, () => handleEdit(event.target));
       }
       if (event.target.matches("#admin-upload-form")) {
         event.preventDefault();
         try {
-          await handleUpload(event.target);
+          await submitOnce(event.target, () => handleUpload(event.target));
         } catch (uploadError) {
           window.alert(uploadError.message);
         }
@@ -950,7 +990,8 @@ function bindAdminActions() {
 
 async function fetchHiddenExhibitionForAdmin() {
   if (!state.adminIdentity) return null;
-  const exhibitions = await requestJson("/api/admin/exhibitions", { auth: true }).catch(() => []);
+  const exhibitions = await requestJson("/api/admin/exhibitions", { auth: true });
+  if (!Array.isArray(exhibitions)) throw new Error(i18n().notFound);
   return exhibitions.find((item) => item.slug === slug) || null;
 }
 
@@ -987,13 +1028,32 @@ function setMasonrySpan(card) {
 }
 
 async function loadExhibition() {
-  let exhibition = await requestJson(`/api/public/exhibitions/${slug}`).catch(() => null);
-  if (!exhibition) {
-    exhibition = await fetchHiddenExhibitionForAdmin();
-  }
-  if (!exhibition) {
-    qs("#visitor-app").innerHTML = `<p>${i18n().notFound}</p>`;
-    return;
+  const root = qs('#visitor-app');
+  if (!root) return;
+  clearNotice(root);
+  let exhibition;
+  try {
+    exhibition = await requestJson(`/api/public/exhibitions/${encodeURIComponent(slug)}`);
+  } catch (error) {
+    if (error.status === 404 && state.adminIdentity) {
+      try {
+        exhibition = await fetchHiddenExhibitionForAdmin();
+      } catch (adminError) {
+        showNotice(root, adminError.message, loadExhibition);
+        return;
+      }
+    }
+    if (!exhibition) {
+      showNotice(root, error.status === 404 ? i18n().notFound : error.message, error.status === 404 ? null : loadExhibition);
+      if (!root.querySelector('.recovery-link')) {
+        const link = document.createElement('a');
+        link.className = 'recovery-link';
+        link.href = '/exhibition.html';
+        link.textContent = state.lang === 'ko' ? '전시 목록으로 돌아가기' : 'Back to exhibitions';
+        root.appendChild(link);
+      }
+      return;
+    }
   }
   state.exhibition = exhibition;
   qs("#visitor-app").innerHTML = exhibitionHtml(exhibition);
@@ -1031,6 +1091,13 @@ async function init() {
 }
 
 init();
+
+window.addEventListener("pageshow", async (event) => {
+  if (!event.persisted) return;
+  await verifyAdminSession();
+  applyPreferences();
+  await loadExhibition();
+});
 
 function setupHamburger() {
   const btn = qs("#hamburger");

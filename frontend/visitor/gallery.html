@@ -11,14 +11,17 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Gallery | c2gno" />
   <meta property="og:description" content="cigno의 온라인 사진전" />
-  <meta property="og:image" content="opengraph.jpg" />
+  <meta property="og:url" content="https://cigno.kr/gallery.html" />
+  <meta property="og:image" content="https://cigno.kr/opengraph.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:image" content="opengraph.jpg" />
+  <meta name="twitter:image" content="https://cigno.kr/opengraph.jpg" />
+  <link rel="canonical" href="https://cigno.kr/gallery.html" />
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.documentElement.style.background = t === "dark" ? "#0d0d0d" : "#f8f8f6"; document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20260910" />
 
 </head>
 
@@ -28,13 +31,13 @@
       <img class="logo logo-light" src="logo_black.png" alt="c2gno" />
       <img class="logo logo-dark" src="logo_white.png" alt="c2gno" />
     </a>
-    <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false">
+    <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="site-nav">
       <span class="hamburger-bar"></span>
       <span class="hamburger-bar"></span>
       <span class="hamburger-bar"></span>
     </button>
     <nav class="site-nav" id="site-nav">
-      <a href="./gallery.html" class="current">Gallery</a>
+      <a href="./gallery.html" class="current" aria-current="page">Gallery</a>
       <a href="./exhibition.html">Exhibition</a>
       <a href="./map.html">Map</a>
       <a href="./about.html">About</a>
@@ -44,7 +47,7 @@
   <main class="shell gallery-main">
     <div class="page-hero">
       <p class="eyebrow">Gallery</p>
-      <h1 id="ended-title"></h1>
+      <h1 id="ended-title">Gallery</h1>
     </div>
     <section class="section-heading">
       <div>
@@ -52,7 +55,7 @@
       </div>
     </section>
     <div id="feed-grid" class="masonry"></div>
-    <p id="feed-sentinel" class="sentinel">더 불러오는 중...</p>
+    <p id="feed-sentinel" class="sentinel"></p>
   </main>
 
   <footer class="site-footer">
@@ -107,10 +110,12 @@
         </span>
       </span>
     </button>
-    <button class="toggle" id="lang-toggle" type="button">KO / EN</button>
+    <button class="toggle" id="lang-toggle" type="button" aria-label="Switch language">
+      <span class="lang-ko-label">KO</span> / <span class="lang-en-label">EN</span>
+    </button>
   </div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=20260910"></script>
 </body>
 
 </html>

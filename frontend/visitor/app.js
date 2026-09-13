@@ -1,16 +1,19 @@
-import { COUNTRY_DATA } from "./countries.js";
+import { showNotice, clearNotice } from "./status.js";
+import { fetchJson } from "./request.js";
+import "./dialogs.js";
+import { COUNTRY_DATA } from "./countries.js?v=20260910";
 
 // cities.js (~9MB) is loaded on-demand only when admin exhibition forms need it
 let _CITIES_DATA = null;
 async function getCitiesData() {
   if (!_CITIES_DATA) {
-    const mod = await import("./cities.js");
+    const mod = await import("./cities.js?v=20260910");
     _CITIES_DATA = mod.CITIES_DATA;
   }
   return _CITIES_DATA;
 }
 
-const ADMIN_TOKEN_KEY = "c2gno.admin.token";
+localStorage.removeItem("c2gno.admin.token");
 const copy = {
   ko: {
     heroTitle: "Capture Moments, Treasure Memories",
@@ -37,9 +40,30 @@ const copy = {
     adminEdit: "수정",
     adminDelete: "삭제",
     adminSave: "저장",
+    adminMode: "관리자 모드",
+    adminLogin: "관리자 로그인",
+    adminSignIn: "로그인",
+    adminEditTitle: "전시 수정",
+    adminCreateTitle: "새 전시 만들기",
+    adminUploadTitle: "사진 업로드",
+    fieldEmail: "이메일",
+    fieldPassword: "비밀번호",
+    fieldTitleKo: "한글 제목",
+    fieldTitleEn: "영문 제목",
+    fieldSlug: "URL 경로",
+    fieldStatus: "상태",
+    fieldGallery: "갤러리 표시",
+    fieldSortOrder: "정렬 순서",
+    fieldDescriptionKo: "한글 설명",
+    fieldDescriptionEn: "영문 설명",
+    fieldExhibition: "전시",
+    fieldOptional: "선택 사항",
+    fieldLocations: "전시 위치 목록",
+    valueShow: "표시",
+    valueHide: "숨김",
     statusActive: "진행 중",
     statusEnded: "종료",
-    statusHidden: "숨김",
+    statusHidden: "비공개",
     closeMenu: "메뉴 닫기",
     openMenu: "메뉴 열기",
     uploadWait: "업로드 중...",
@@ -76,6 +100,27 @@ const copy = {
     adminEdit: "Edit",
     adminDelete: "Delete",
     adminSave: "Save Changes",
+    adminMode: "Admin Mode",
+    adminLogin: "로그인",
+    adminSignIn: "로그인",
+    adminEditTitle: "Edit Exhibition",
+    adminCreateTitle: "Create Exhibition",
+    adminUploadTitle: "Upload Photos",
+    fieldEmail: "Email",
+    fieldPassword: "Password",
+    fieldTitleKo: "Korean Title",
+    fieldTitleEn: "English Title",
+    fieldSlug: "URL Slug",
+    fieldStatus: "Status",
+    fieldGallery: "Show in Gallery",
+    fieldSortOrder: "Sort Order",
+    fieldDescriptionKo: "Korean Description",
+    fieldDescriptionEn: "English Description",
+    fieldExhibition: "Exhibition",
+    fieldOptional: "Optional",
+    fieldLocations: "Exhibition Locations",
+    valueShow: "Show",
+    valueHide: "Hide",
     statusActive: "Active",
     statusEnded: "Ended",
     statusHidden: "Hidden",
@@ -101,7 +146,6 @@ const state = {
   feedPromise: null,
   feedItems: [],
   exhibitions: [],
-  adminToken: localStorage.getItem(ADMIN_TOKEN_KEY) || "",
   adminIdentity: null,
   adminExhibitions: [],
   editMode: localStorage.getItem("c2gno.admin.editMode") === "true",
@@ -133,37 +177,35 @@ function currentCopy() {
   return copy[state.lang];
 }
 
+function localizedStatusLabel(status) {
+  if (status === "ACTIVE") return currentCopy().statusActive;
+  if (status === "ENDED") return currentCopy().statusEnded;
+  if (status === "HIDDEN") return currentCopy().statusHidden;
+  return status;
+}
+
 
 async function requestJson(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (options.auth && state.adminToken) {
-    headers.set("Authorization", `Bearer ${state.adminToken}`);
+  return fetchJson(path, { ...options, headers });
+}
+
+async function submitOnce(form, action) {
+  if (form.dataset.submitting === "true") return;
+  const button = form.querySelector('[type="submit"]');
+  form.dataset.submitting = "true";
+  form.setAttribute("aria-busy", "true");
+  if (button) button.disabled = true;
+  try {
+    return await action();
+  } finally {
+    delete form.dataset.submitting;
+    form.setAttribute("aria-busy", "false");
+    if (button) button.disabled = false;
   }
-  const response = await fetch(path, {
-    credentials: "same-origin",
-    ...options,
-    headers,
-  });
-  if (!response.ok) {
-    let detail = "Request failed";
-    try {
-      const payload = await response.json();
-      // Pydantic 422 returns detail as an array of validation errors
-      if (Array.isArray(payload.detail)) {
-        detail = payload.detail.map((e) => e.msg || JSON.stringify(e)).join(" / ");
-      } else {
-        detail = payload.detail || detail;
-      }
-    } catch {
-      detail = response.statusText || detail;
-    }
-    throw new Error(detail);
-  }
-  if (response.status === 204) return null;
-  return response.json();
 }
 
 function track(name, params = {}) {
@@ -342,8 +384,6 @@ function renderExhibitions(exhibitions) {
   const archiveHeading = qs("#archive-section-heading");
   if (!activeGrid || !archiveGrid) return;
 
-  const statusLabel = (s) => s === "ACTIVE" ? currentCopy().statusActive : s === "ENDED" ? currentCopy().statusEnded : s === "HIDDEN" ? currentCopy().statusHidden : s;
-
   const isEditMode = !!(state.adminIdentity && state.editMode);
   const activeExhibitions = exhibitions.filter(e => {
     if (e.status === "HIDDEN" && !isEditMode) return false;
@@ -367,7 +407,7 @@ function renderExhibitions(exhibitions) {
           <div class="exhibition-card-body">
             <span class="status-pill ${exhibition.status.toLowerCase()}">
               <span class="status-pill-dot"></span>
-              ${statusLabel(exhibition.status)}
+              ${localizedStatusLabel(exhibition.status)}
             </span>
             <h3 class="exhibition-card-title">${escapeHtml(titleForExhibition(exhibition))}</h3>
             ${locationForExhibition(exhibition) ? `
@@ -574,30 +614,48 @@ const revealObserver = supportsScrollDriven ? null : new IntersectionObserver((e
   });
 }, { threshold: 0.05, rootMargin: "0px 0px -20px 0px" });
 
-function setMasonrySpan(card) {
-  const grid = card.closest("#feed-grid");
+function resizeMasonryItems() {
+  const grid = qs("#feed-grid");
   if (!grid) return;
+  const cards = Array.from(grid.querySelectorAll(".photo-item"));
+  if (!cards.length) return;
+  
   const rowHeight = 1; // grid-auto-rows: 1px
   const gapStr = window.getComputedStyle(grid).columnGap;
   const gap = gapStr === 'normal' ? 0 : (parseInt(gapStr, 10) || 16);
   
-  // CRITICAL: Reset span to auto so the card expands to its natural height before measuring!
-  card.style.gridRowEnd = 'auto';
+  // Phase 1: Write - Reset all spans to auto
+  cards.forEach(card => card.style.gridRowEnd = 'auto');
   
-  // Measure natural height
+  // Phase 2: Read - Measure natural heights
+  const measurements = cards.map(card => {
+    const h = card.getBoundingClientRect().height;
+    const mbStr = window.getComputedStyle(card).marginBottom;
+    const mb = parseInt(mbStr, 10) || 0;
+    return { card, h, mb };
+  });
+  
+  // Phase 3: Write - Apply calculated spans
+  measurements.forEach(({ card, h, mb }) => {
+    const span = Math.ceil((h + mb + gap) / rowHeight);
+    card.style.gridRowEnd = `span ${span}`;
+  });
+}
+
+function setMasonrySpan(card) {
+  // Keeping this for the ResizeObserver for individual cards, but it shouldn't cause global thrashing if called sparsely.
+  const grid = card.closest("#feed-grid");
+  if (!grid) return;
+  const rowHeight = 1;
+  const gapStr = window.getComputedStyle(grid).columnGap;
+  const gap = gapStr === 'normal' ? 0 : (parseInt(gapStr, 10) || 16);
+  
+  card.style.gridRowEnd = 'auto';
   const h = card.getBoundingClientRect().height;
   const mbStr = window.getComputedStyle(card).marginBottom;
   const mb = parseInt(mbStr, 10) || 0;
-  
-  // Calculate and apply required span
   const span = Math.ceil((h + mb + gap) / rowHeight);
   card.style.gridRowEnd = `span ${span}`;
-}
-
-function resizeMasonryItems() {
-  const grid = qs("#feed-grid");
-  if (!grid) return;
-  grid.querySelectorAll(".photo-item").forEach(setMasonrySpan);
 }
 
 function renderFeed(items, replace = false) {
@@ -657,72 +715,82 @@ window.addEventListener("resize", () => {
 });
 
 async function loadPublicExhibitions() {
-  if (state.adminIdentity && page === "exhibition-index") {
-    state.exhibitions = await requestJson("/api/admin/exhibitions", { auth: true }).catch(() => []);
-  } else {
-    state.exhibitions = await requestJson("/api/public/exhibitions").catch(() => []);
+  const container = qs('#exhibition-grid');
+  try {
+    const path = state.adminIdentity && page === 'exhibition-index' ? '/api/admin/exhibitions' : '/api/public/exhibitions';
+    const exhibitions = await requestJson(path, { auth: !!state.adminIdentity });
+    if (!Array.isArray(exhibitions)) throw new Error(state.lang === 'ko' ? '전시 목록을 읽을 수 없습니다.' : 'Unable to read exhibitions.');
+    state.exhibitions = exhibitions;
+    state.adminExhibitions = state.adminIdentity ? exhibitions : state.adminExhibitions;
+    renderExhibitions(exhibitions);
+  } catch (error) {
+    showNotice(container, error.message, loadPublicExhibitions);
   }
-  state.adminExhibitions = state.adminIdentity ? state.exhibitions : state.adminExhibitions;
-  renderExhibitions(state.exhibitions);
 }
 
+let feedGeneration = 0;
 async function loadFeed(reset = false) {
-  const grid = qs("#feed-grid");
+  const grid = qs('#feed-grid');
   if (!grid) return;
   if (reset) {
+    feedGeneration++;
     state.cursor = null;
     state.exhausted = false;
     state.loading = false;
     state.feedPromise = null;
     state.feedItems = [];
     renderFeed([], true);
-    // Remove any existing empty state
-    grid.querySelector(".feed-empty-state")?.remove();
   }
   if (state.exhausted) return;
-  if (state.loading && state.feedPromise) {
-    await state.feedPromise;
-    return;
-  }
+  if (state.loading) return state.feedPromise;
+  const generation = feedGeneration;
   state.loading = true;
+  clearNotice(grid);
+  grid.setAttribute('aria-busy', 'true');
   state.feedPromise = (async () => {
-    const cursor = state.cursor ? `?cursor=${state.cursor}` : "";
-    let payload = { items: [], next_cursor: null };
-    let fetchError = false;
+    const sentinel = qs('#feed-sentinel');
     try {
-      payload = await requestJson(`/api/public/feed${cursor}`);
-    } catch {
-      fetchError = true;
-      payload = { items: [], next_cursor: null };
+      const cursor = state.cursor !== null ? `?cursor=${encodeURIComponent(state.cursor)}` : '';
+      const payload = await requestJson(`/api/public/feed${cursor}`);
+      if (generation !== feedGeneration) return;
+      if (!Array.isArray(payload?.items) || !('next_cursor' in payload)) throw new Error(state.lang === 'ko' ? '사진 목록을 읽을 수 없습니다.' : 'Unable to read photos.');
+      const existing = new Set(state.feedItems.map(item => item.photo.id));
+      const added = payload.items.filter(item => !existing.has(item.photo.id));
+      state.feedItems.push(...added);
+      if (added.length) renderFeed(added);
+      state.cursor = payload.next_cursor;
+      state.exhausted = payload.next_cursor === null;
+      if (sentinel) sentinel.style.display = state.exhausted ? 'none' : 'block';
+      if (!state.feedItems.length) showNotice(grid, state.lang === 'ko' ? '아직 업로드된 사진이 없습니다.' : 'No photos yet.');
+      updateLightboxNav();
+    } catch (error) {
+      if (generation !== feedGeneration) return;
+      // A failed page is retryable; retain already loaded photos and cursor.
+      if (sentinel) sentinel.style.display = 'none';
+      showNotice(grid, error.message, () => loadFeed());
+    } finally {
+      if (generation === feedGeneration) {
+        state.loading = false;
+        state.feedPromise = null;
+        grid.setAttribute('aria-busy', 'false');
+      }
     }
-    // Deduplicate by photo id to prevent double-render on observer re-trigger
-    const existingIds = new Set(state.feedItems.map((i) => i.photo.id));
-    const newItems = (payload.items || []).filter((i) => !existingIds.has(i.photo.id));
-    state.feedItems = [...state.feedItems, ...newItems];
-    if (newItems.length) renderFeed(newItems);
-    // Carousel is handled separately on home page; only update here for non-home pages
-    if (page !== "home") renderCarousel(state.feedItems);
-    state.cursor = payload.next_cursor;
-    state.exhausted = !payload.next_cursor;
-    state.loading = false;
-    const sentinel = qs("#feed-sentinel");
-    if (sentinel) sentinel.style.display = state.exhausted ? "none" : "block";
-
-    // Show empty state only after the first batch completes with no items
-    if (state.exhausted && state.feedItems.length === 0 && !grid.querySelector(".feed-empty-state")) {
-      const msg = fetchError
-        ? (state.lang === "ko" ? "네트워크 오류가 발생했습니다. 다시 시도해주세요." : "A network error occurred. Please try again.")
-        : (state.lang === "ko" ? "아직 업로드된 사진이 없습니다." : "No photos yet.");
-      const empty = document.createElement("p");
-      empty.className = "feed-empty-state";
-      empty.style.cssText = "color:var(--muted);padding:48px 0;text-align:center;font-size:15px;grid-column:1/-1;";
-      empty.textContent = msg;
-      grid.appendChild(empty);
-    }
-    updateLightboxNav();
   })();
-  await state.feedPromise;
-  state.feedPromise = null;
+  return state.feedPromise;
+}
+
+async function loadHomePreview() {
+  const track = qs('#carousel-track');
+  if (!track) return;
+  clearNotice(track.parentElement);
+  try {
+    const data = await requestJson('/api/public/feed?limit=40');
+    if (!Array.isArray(data?.items)) throw new Error(state.lang === 'ko' ? '사진 목록을 읽을 수 없습니다.' : 'Unable to read photos.');
+    if (data.items.length) renderCarousel(data.items);
+    else showNotice(track.parentElement, state.lang === 'ko' ? '아직 업로드된 사진이 없습니다.' : 'No photos yet.');
+  } catch (error) {
+    showNotice(track.parentElement, error.message, loadHomePreview);
+  }
 }
 
 function setupFeedObserver() {
@@ -788,7 +856,7 @@ function openAdminModal(title, body) {
   const content = qs("#admin-modal-content");
   content.innerHTML = `
     <header class="admin-modal-header">
-      <p class="eyebrow">Admin Mode</p>
+      <p class="eyebrow">${currentCopy().adminMode}</p>
       <h2>${escapeHtml(title)}</h2>
     </header>
     ${body}
@@ -838,7 +906,7 @@ function renderAdminDock() {
   } else {
     dock.innerHTML = `
       <div class="admin-dock-copy">
-        <strong>Admin Mode</strong>
+        <strong>${currentCopy().adminMode}</strong>
         <span>${escapeHtml(state.adminIdentity.email)}</span>
       </div>
       <div class="admin-dock-separator"></div>
@@ -888,36 +956,36 @@ function exhibitionFormHtml(exhibition) {
     <form id="admin-exhibition-form" class="admin-form" data-exhibition-id="${exhibition?.id || ""}">
       <div class="admin-form-row">
         <div class="admin-field">
-          <label class="admin-field-label">Title (KO)</label>
+          <label class="admin-field-label">${currentCopy().fieldTitleKo}</label>
           <input class="admin-field-input" name="title_ko" value="${escapeHtml(current.title_ko)}" placeholder="${state.lang === 'ko' ? '한국어 제목' : 'Korean title'}" required />
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Title (EN)</label>
+          <label class="admin-field-label">${currentCopy().fieldTitleEn}</label>
           <input class="admin-field-input" name="title_en" value="${escapeHtml(current.title_en)}" placeholder="English title" required />
         </div>
       </div>
       <div class="admin-form-row triple">
         <div class="admin-field">
-          <label class="admin-field-label">Slug</label>
+          <label class="admin-field-label">${currentCopy().fieldSlug}</label>
           <input class="admin-field-input" name="slug" value="${escapeHtml(current.slug)}" placeholder="my-exhibition" pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$" required />
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Status</label>
+          <label class="admin-field-label">${currentCopy().fieldStatus}</label>
           <select class="admin-field-input" name="status">
-            ${["ACTIVE", "ENDED", "HIDDEN"].map((s) => `<option value="${s}" ${current.status === s ? "selected" : ""}>${s}</option>`).join("")}
+            ${["ACTIVE", "ENDED", "HIDDEN"].map((s) => `<option value="${s}" ${current.status === s ? "selected" : ""}>${localizedStatusLabel(s)}</option>`).join("")}
           </select>
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Show in Gallery</label>
+          <label class="admin-field-label">${currentCopy().fieldGallery}</label>
           <select class="admin-field-input" name="show_in_gallery">
-            <option value="true" ${current.show_in_gallery !== false ? "selected" : ""}>Yes</option>
-            <option value="false" ${current.show_in_gallery === false ? "selected" : ""}>No</option>
+            <option value="true" ${current.show_in_gallery !== false ? "selected" : ""}>${currentCopy().valueShow}</option>
+            <option value="false" ${current.show_in_gallery === false ? "selected" : ""}>${currentCopy().valueHide}</option>
           </select>
         </div>
       </div>
       <div class="admin-form-row">
         <div class="admin-field">
-          <label class="admin-field-label">Sort Order</label>
+          <label class="admin-field-label">${currentCopy().fieldSortOrder}</label>
           <input class="admin-field-input" name="sort_order" type="number" min="0" value="${escapeHtml(String(current.sort_order))}" placeholder="${state.lang === 'ko' ? '자동' : 'Auto'}" required />
         </div>
       </div>
@@ -925,7 +993,7 @@ function exhibitionFormHtml(exhibition) {
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
           <label class="admin-field-label" style="margin: 0; display: inline-flex; align-items: center; gap: 6px;">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-            <span>LOCATIONS (전시 위치 목록)</span>
+            <span>${currentCopy().fieldLocations}</span>
           </label>
           <button type="button" id="btn-add-visitor-location" class="admin-mini-button" style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; padding: 6px 12px; border-radius: 6px;">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg>
@@ -939,11 +1007,11 @@ function exhibitionFormHtml(exhibition) {
       </div>
       <div class="admin-form-row">
         <div class="admin-field">
-          <label class="admin-field-label">Description (KO)</label>
+          <label class="admin-field-label">${currentCopy().fieldDescriptionKo}</label>
           <textarea class="admin-field-input" name="description_ko" rows="3" placeholder="${state.lang === 'ko' ? '한국어 설명' : 'Korean description'}">${escapeHtml(current.description_ko)}</textarea>
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Description (EN)</label>
+          <label class="admin-field-label">${currentCopy().fieldDescriptionEn}</label>
           <textarea class="admin-field-input" name="description_en" rows="3" placeholder="English description">${escapeHtml(current.description_en)}</textarea>
         </div>
       </div>
@@ -957,13 +1025,13 @@ function exhibitionFormHtml(exhibition) {
 function uploadFormHtml(preselectedExhibitionId) {
   const exhibitions = state.adminExhibitions.length ? state.adminExhibitions : state.exhibitions;
   const exhibitionOptions = exhibitions.map((ex) =>
-    `<option value="${ex.id}" ${String(ex.id) === String(preselectedExhibitionId) ? 'selected' : ''}>${escapeHtml(titleForExhibition(ex))} (${ex.status})</option>`
+    `<option value="${ex.id}" ${String(ex.id) === String(preselectedExhibitionId) ? 'selected' : ''}>${escapeHtml(titleForExhibition(ex))} (${localizedStatusLabel(ex.status)})</option>`
   ).join("");
   return `
     <form id="admin-upload-form" class="admin-form">
       <div class="admin-form-row">
         <div class="admin-form-group">
-          <label>Exhibition <span style="color:var(--muted);font-weight:400">(${state.lang === 'ko' ? '선택 사항' : 'Optional'})</span></label>
+          <label>${currentCopy().fieldExhibition} <span style="color:var(--muted);font-weight:400">(${currentCopy().fieldOptional})</span></label>
           <select name="exhibition_id">
             <option value="">${currentCopy().uploadWithoutExhibition}</option>
             ${exhibitionOptions}
@@ -979,7 +1047,7 @@ function uploadFormHtml(preselectedExhibitionId) {
       <div id="admin-upload-preview" class="admin-upload-preview"></div>
       <div id="admin-upload-progress-wrap" style="display:none;margin-bottom:16px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span style="font-size:12px;font-weight:600;color:var(--muted);">Uploading...</span>
+          <span style="font-size:12px;font-weight:600;color:var(--muted);">${currentCopy().uploadWait}</span>
           <span id="admin-upload-progress-label" style="font-size:12px;font-weight:700;color:var(--ink);">0%</span>
         </div>
         <div style="height:4px;background:var(--surface-2);border-radius:100px;overflow:hidden;">
@@ -995,16 +1063,10 @@ function uploadFormHtml(preselectedExhibitionId) {
 
 
 async function verifyAdminSession() {
-  if (!state.adminToken) {
-    state.adminIdentity = null;
-    return;
-  }
   try {
     state.adminIdentity = await requestJson("/api/admin/me", { auth: true });
-  } catch {
+  } catch (error) {
     state.adminIdentity = null;
-    state.adminToken = "";
-    localStorage.removeItem(ADMIN_TOKEN_KEY);
   }
 }
 
@@ -1014,12 +1076,10 @@ async function handleAdminLoginSubmit(form) {
     email: formData.get("email"),
     password: formData.get("password"),
   };
-  const result = await requestJson("/api/admin/auth/login", {
+  await requestJson("/api/admin/auth/login", {
     method: "POST",
     body: JSON.stringify(payload),
   });
-  state.adminToken = result.access_token;
-  localStorage.setItem(ADMIN_TOKEN_KEY, state.adminToken);
   await verifyAdminSession();
   closeAdminModal();
   await refreshAdminViews();
@@ -1027,23 +1087,23 @@ async function handleAdminLoginSubmit(form) {
 
 function openLoginModal() {
   openAdminModal(
-    "Admin Login",
+    currentCopy().adminLogin,
     `
       <form id="admin-login-form" class="admin-form">
         <div class="admin-form-row">
           <div class="admin-field">
-            <label class="admin-field-label">Email</label>
-            <input class="admin-field-input" name="email" type="email" placeholder="admin@example.com" autocomplete="email" required />
+            <label class="admin-field-label" for="admin-login-email">${currentCopy().fieldEmail}</label>
+            <input id="admin-login-email" class="admin-field-input" name="email" type="email" placeholder="admin@example.com" autocomplete="email" required />
           </div>
         </div>
         <div class="admin-form-row">
           <div class="admin-field">
-            <label class="admin-field-label">Password</label>
-            <input class="admin-field-input" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required />
+            <label class="admin-field-label" for="admin-login-password">${currentCopy().fieldPassword}</label>
+            <input id="admin-login-password" class="admin-field-input" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required />
           </div>
         </div>
         <div class="admin-form-actions">
-          <button type="submit" class="admin-btn-primary">Sign In</button>
+          <button type="submit" class="admin-btn-primary">${currentCopy().adminSignIn}</button>
         </div>
       </form>
     `
@@ -1051,7 +1111,7 @@ function openLoginModal() {
 }
 
 function openExhibitionModal(exhibition) {
-  openAdminModal(exhibition ? "Edit Exhibition" : "Create Exhibition", exhibitionFormHtml(exhibition));
+  openAdminModal(exhibition ? currentCopy().adminEditTitle : currentCopy().adminCreateTitle, exhibitionFormHtml(exhibition));
   const container = document.getElementById("visitor-locations-container");
   const btnAdd = document.getElementById("btn-add-visitor-location");
 
@@ -1076,7 +1136,7 @@ async function openUploadModal(preselectedExhibitionId) {
   if (!state.adminExhibitions.length) {
     state.adminExhibitions = await requestJson("/api/admin/exhibitions", { auth: true }).catch(() => []);
   }
-  openAdminModal("Upload Photos", uploadFormHtml(preselectedExhibitionId));
+  openAdminModal(currentCopy().adminUploadTitle, uploadFormHtml(preselectedExhibitionId));
   // File preview on selection
   const input = document.getElementById("admin-upload-input");
   const preview = document.getElementById("admin-upload-preview");
@@ -1143,7 +1203,6 @@ function submitUploadForm(form) {
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", endpoint);
-    xhr.setRequestHeader("Authorization", `Bearer ${state.adminToken}`);
 
     xhr.upload.addEventListener("progress", (e) => {
       if (!e.lengthComputable) return;
@@ -1472,14 +1531,9 @@ function setupGlobalActions() {
       } else if (button.classList.contains("js-admin-refresh")) {
         await refreshAdminViews();
       } else if (button.classList.contains("js-admin-logout")) {
-        try {
-          // Server-side: expire the HttpOnly cookie
-          await fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin" });
-        } catch { /* ignore network errors on logout */ }
-        state.adminToken = "";
+        await requestJson("/api/admin/auth/logout", { method: "POST", auth: true });
         state.adminIdentity = null;
         state.adminExhibitions = [];
-        localStorage.removeItem(ADMIN_TOKEN_KEY);
         await refreshAdminViews();
       } else if (button.classList.contains("js-admin-delete-photo")) {
         await deletePhoto(Number(button.dataset.photoId));
@@ -1493,7 +1547,7 @@ function setupGlobalActions() {
     if (event.target.matches("#admin-login-form")) {
       event.preventDefault();
       try {
-        await handleAdminLoginSubmit(event.target);
+        await submitOnce(event.target, () => handleAdminLoginSubmit(event.target));
       } catch (error) {
         window.alert(error.message);
       }
@@ -1501,7 +1555,7 @@ function setupGlobalActions() {
     if (event.target.matches("#admin-exhibition-form")) {
       event.preventDefault();
       try {
-        await submitExhibitionForm(event.target);
+        await submitOnce(event.target, () => submitExhibitionForm(event.target));
       } catch (error) {
         window.alert(error.message);
       }
@@ -1509,7 +1563,7 @@ function setupGlobalActions() {
     if (event.target.matches("#admin-upload-form")) {
       event.preventDefault();
       try {
-        await submitUploadForm(event.target);
+        await submitOnce(event.target, () => submitUploadForm(event.target));
       } catch (error) {
         window.alert(error.message);
       }
@@ -1552,21 +1606,7 @@ async function init() {
     setupFeedObserver();
   }
 
-  // Home page: load real gallery photos for carousel — always use real API data
-  if (page === "home" && qs("#carousel-track")) {
-    try {
-      const data = await requestJson("/api/public/feed?limit=40");
-      if (data && data.items && data.items.length > 0) {
-        renderCarousel(data.items);
-      }
-      // If no photos yet, carousel stays empty (no mock fallback)
-    } catch (e) {
-      // Network error: leave carousel empty rather than show fake photos
-      console.warn("Carousel: could not load feed", e);
-    }
-  }
-
-
+  if (page === 'home') await loadHomePreview();
 
   // Page transition: intercept internal nav links for fade-out effect (Fallback)
   document.addEventListener("click", (e) => {
@@ -1594,6 +1634,12 @@ async function init() {
 }
 
 init();
+
+window.addEventListener("pageshow", async (event) => {
+  if (!event.persisted) return;
+  await verifyAdminSession();
+  await refreshAdminViews();
+});
 
 // ── Location Dropdown Logic ───────────────────────────────
 async function populateCitySelectVisitor(citySelect, countryId, selectedCityEn = "") {

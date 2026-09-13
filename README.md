@@ -28,6 +28,21 @@
 - `APP_BASE_URL`
 - `GA4_MEASUREMENT_ID`
 
+## Trusted proxy configuration
+
+Run Uvicorn with `--no-proxy-headers` (already set in Docker) to preserve the
+socket peer. Set `TRUSTED_PROXY_CIDRS` to a comma-separated list of the exact
+Nginx peer IPs/CIDRs permitted to supply X-Forwarded-For. The empty default
+ignores all forwarded headers: users behind Nginx then share its rate limit.
+Configure the actual proxy address for per-client limits, and update it if
+the address changes. Never trust all addresses or a broad LAN range.
+
+Nginx overwrites X-Forwarded-For with its socket peer and strips
+CF-Connecting-IP. For Cloudflare or another upstream proxy, configure Nginx
+real-IP handling only for verified proxy source addresses and restrict origin
+access. Until configured, users behind that upstream share a rate limit.
+Keep the backend port private; do not enable Uvicorn's automatic proxy handling.
+
 ## Backup & Restore
 Automated scripts are available to backup the SQLite database, uploaded media (`storage/`), and configuration (`.env`).
 - **Backup**: Run `./infra/scripts/backup.sh` from the project root. This creates a `.tar.gz` archive in the `./backups` directory. You can set this up as a cron job for daily backups.

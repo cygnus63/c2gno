@@ -1,13 +1,20 @@
-import { COUNTRY_DATA } from "./countries.js";
+import { fetchJson } from "/assets/visitor/request.js";
+import "/assets/visitor/dialogs.js";
+import { COUNTRY_DATA } from "./countries.js?v=20260910";
 
 // cities.js (~9MB) is loaded lazily only when city dropdown is first opened
-let _CITIES_DATA = null;
-async function getCitiesData() {
-  if (!_CITIES_DATA) {
-    const mod = await import("./cities.js");
-    _CITIES_DATA = mod.CITIES_DATA;
+const _citiesCache = {};
+async function getCitiesData(iso2) {
+  if (!_citiesCache[iso2]) {
+    try {
+      const res = await fetch(`/api/public/cities?country=${iso2}`);
+      if (res.ok) _citiesCache[iso2] = await res.json();
+      else _citiesCache[iso2] = [];
+    } catch {
+      _citiesCache[iso2] = [];
+    }
   }
-  return _CITIES_DATA;
+  return _citiesCache[iso2];
 }
 
 // ── DOM refs ─────────────────────────────────────────────
@@ -19,7 +26,6 @@ const createStatus   = document.querySelector("#create-status");
 const exhibitionForm = document.querySelector("#exhibition-form");
 const exhibitionList = document.querySelector("#exhibition-list");
 const refreshButton  = document.querySelector("#refresh-button");
-const floatingRefreshButton = document.querySelector("#floating-refresh-button");
 const logoutButton   = document.querySelector("#logout-button");
 
 // New DOM refs
@@ -29,41 +35,21 @@ const openCreateModalBtn = document.querySelector("#open-create-modal");
 const createModal    = document.querySelector("#create-modal");
 const createModalClose = document.querySelector("#create-modal-close");
 
-const storageKey = "c2gno.admin.token";
-
-// ── Auth helpers ──────────────────────────────────────────
-function getToken()        { return window.localStorage.getItem(storageKey); }
-function setToken(token)   { window.localStorage.setItem(storageKey, token); }
-function clearToken()      { window.localStorage.removeItem(storageKey); }
+// Authentication is carried by the server-managed HttpOnly cookie.
+// Purge credentials left by older releases.
+window.localStorage.removeItem("c2gno.admin.token");
 
 // ── API ───────────────────────────────────────────────────
 async function api(path, options = {}) {
-  const token   = getToken();
   const headers = new Headers(options.headers || {});
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(path, { credentials: "same-origin", ...options, headers });
-  if (!response.ok) {
-    if (response.status === 401) {
-      clearToken();
-      showAuth();
-      throw new Error("로그인이 만료되었습니다.");
+  try {
+    return await fetchJson(path, { ...options, headers });
+  } catch (error) {
+    if (error.status === 401 && !path.endsWith('/auth/login')) {
+      if (!document.querySelector('#login-form')) window.location.replace('/admin/');
     }
-    const payload = await response.json().catch(() => ({}));
-    console.error(`API Error (${response.status}) on ${path}:`, payload);
-    // Pydantic 422 returns detail as an array of validation errors
-    let msg;
-    if (Array.isArray(payload.detail)) {
-      msg = payload.detail.map((e) => {
-        const loc = Array.isArray(e.loc) ? `[${e.loc.join(" -> ")}] ` : "";
-        return `${loc}${e.msg || JSON.stringify(e)}`;
-      }).join(" / ");
-    } else {
-      msg = payload.detail || "요청에 실패했습니다.";
-    }
-    throw new Error(msg);
+    throw error;
   }
-  if (response.status === 204) return null;
-  return response.json();
 }
 
 function escapeHtml(value) {
@@ -82,10 +68,11 @@ function showToast(message, type = "success") {
   if (!toast) {
     toast = document.createElement("div");
     toast.id = "admin-toast";
+    toast.setAttribute("role", "status");
     toast.style.cssText = `
       position:fixed; bottom:28px; left:50%; transform:translateX(-50%) translateY(12px);
       z-index:9999; padding:12px 20px; border-radius:999px;
-      font-size:14px; font-weight:700; white-space:nowrap;
+      font-size:14px; font-weight:700; white-space:normal; max-width:calc(100vw - 32px); overflow-wrap:anywhere;
       box-shadow:0 8px 24px rgba(0,0,0,0.14);
       opacity:0; transition:opacity 0.22s ease, transform 0.22s ease;
       pointer-events:none;
@@ -93,8 +80,8 @@ function showToast(message, type = "success") {
     document.body.appendChild(toast);
   }
   toast.textContent = message;
-  toast.style.background = type === "error" ? "#dc2626" : "#191919";
-  toast.style.color = "#ffffff";
+  toast.style.background = type === "error" ? "#b91c1c" : "var(--primary-bg)";
+  toast.style.color = "var(--primary-fg)";
   requestAnimationFrame(() => {
     toast.style.opacity = "1";
     toast.style.transform = "translateX(-50%) translateY(0)";
@@ -106,87 +93,60 @@ function showToast(message, type = "success") {
   }, 2800);
 }
 
+function renderListState(container, message, { error = false, retry = null } = {}) {
+  if (!container) return;
+  const state = document.createElement("div");
+  state.className = `admin-list-state${error ? " error" : ""}`;
+  state.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.textContent = message;
+  state.appendChild(text);
+  if (retry) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-secondary btn-sm";
+    button.textContent = "다시 시도";
+    button.addEventListener("click", retry, { once: true });
+    state.appendChild(button);
+  }
+  container.replaceChildren(state);
+}
+
 // ── Session ───────────────────────────────────────────────
 async function login(email, password) {
-  const payload = await api("/api/admin/auth/login", {
+  await api("/api/admin/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
   });
-  setToken(payload.access_token);
-}
-
-// ── Mock data for local preview ─────────────────────────
-function mockExhibitionsAdmin() {
-  const GRADIENTS = [
-    ["#0f0c29","#302b63","#24243e"],["#1a1a2e","#16213e","#0f3460"],["#0f2027","#203a43","#2c5364"],
-    ["#232526","#414345","#6e6e6e"],["#141414","#2e2e2e","#888888"],["#0d0d0d","#1a1a1a","#4a4a4a"],
-  ];
-  function mockImg(label, idx) {
-    const [c1,c2,c3] = GRADIENTS[idx % GRADIENTS.length];
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><defs><linearGradient id="g${idx}" x1="0" x2="1" y1="0" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="50%" stop-color="${c2}"/><stop offset="100%" stop-color="${c3}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g${idx})"/><text x="50%" y="50%" fill="rgba(255,255,255,0.8)" font-size="22" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif">${label}</text></svg>`;
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  }
-  const specs = ["Spain Alley","Seoul Night","Window Light","Transit Blur","Quiet Rain","Lisbon Sun","Stair Echo","Blue Hour","Room Tone"];
-  const photos = specs.map((label, i) => ({
-    id: i+1, exhibition_id: (i%3)+1, webp_url: mockImg(label, i), thumb_url: mockImg(label, i),
-    original_filename: `${label.toLowerCase().replace(/ /g,"_")}.jpg`, processing_status: "READY",
-  }));
-  return [
-    { id:1, slug:"spain-notes",      title_ko:"Spain Notes",     title_en:"Spain Notes",     description_ko:"골목과 오후의 그림자를 모은 여행 전시",  status:"ENDED",  sort_order:1, photos:[photos[0],photos[5],photos[6]] },
-    { id:2, slug:"seoul-after-dark", title_ko:"Seoul After Dark", title_en:"Seoul After Dark", description_ko:"도시의 푸른 밤과 인공 조명을 기록한 전시", status:"ACTIVE", sort_order:2, photos:[photos[1],photos[7],photos[3]] },
-    { id:3, slug:"interior-quiet",   title_ko:"Interior Quiet",   title_en:"Interior Quiet",   description_ko:"창과 벽, 실내의 정적을 따라간 장면들",   status:"HIDDEN", sort_order:3, photos:[photos[2],photos[4]] },
-  ];
-}
-
-function renderMockDashboard() {
-  renderExhibitions(mockExhibitionsAdmin());
-}
-
-// Detect local static preview (no real backend)
-function isLocalPreview() {
-  // Port 8095 is the proxy server with real backend, not a static preview
-  const localPorts = ["8080","8081","8082","8083","8084","8085","8086","8087","8088","8089","8090","8091","8092","8093","8094"];
-  return localPorts.includes(window.location.port);
 }
 
 async function ensureSession() {
-  const token = getToken();
   const isDashboardPage = window.location.pathname.endsWith("/dashboard.html");
-
-  // In local static preview, just show dashboard with mock data
-  if (isLocalPreview() && isDashboardPage) {
-    authPanel?.classList.add("hidden");
-    dashboardPanel?.classList.remove("hidden");
-    renderMockDashboard();
-    return;
-  }
-
-  if (!token) {
-    if (isDashboardPage) { window.location.href = "/admin/"; return; }
-    authPanel?.classList.remove("hidden");
-    dashboardPanel?.classList.add("hidden");
-    return;
-  }
   try {
     await api("/api/admin/me");
     if (!isDashboardPage) { window.location.href = "/admin/dashboard.html"; return; }
     authPanel?.classList.add("hidden");
     dashboardPanel?.classList.remove("hidden");
     await loadExhibitions();
-  } catch {
-    clearToken();
-    if (isDashboardPage) { window.location.href = "/admin/"; return; }
-    authPanel?.classList.remove("hidden");
-    dashboardPanel?.classList.add("hidden");
+  } catch (error) {
+    if (error.status === 401) {
+      if (isDashboardPage) { window.location.replace('/admin/'); return; }
+      authPanel?.classList.remove("hidden");
+      dashboardPanel?.classList.add("hidden");
+      if (authStatus) authStatus.textContent = "";
+      return;
+    }
+    if (isDashboardPage) showToast(error.message, 'error');
+    else if (authStatus) authStatus.textContent = error.message;
   }
 }
 
 // ── Status chip helpers ───────────────────────────────────
 const STATUS_META = {
-  HIDDEN: { label: "Hidden",  cls: "hidden-status",  icon: `<svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24M1 1l22 22" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>` },
-  ACTIVE: { label: "Active",  cls: "active-status",  icon: `<svg width="10" height="10" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>` },
-  ENDED:  { label: "Ended",   cls: "ended-status",   icon: `<svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>` },
+  HIDDEN: { label: "비공개", cls: "hidden-status", icon: `<svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24M1 1l22 22" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>` },
+  ACTIVE: { label: "진행 중", cls: "active-status", icon: `<svg width="10" height="10" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>` },
+  ENDED:  { label: "종료", cls: "ended-status", icon: `<svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>` },
 };
 
 function statusChips(exhibition) {
@@ -204,10 +164,10 @@ function galleryChips(exhibition) {
   const show = exhibition.show_in_gallery !== false;
   return `
     <button class="chip gallery-on-status${show ? ' selected' : ''}" data-action="gallery" data-id="${exhibition.id}" data-gallery="true" title="갤러리 표시">
-      ${STATUS_META.ACTIVE.icon} Gallery On
+      ${STATUS_META.ACTIVE.icon} 갤러리 표시
     </button>
     <button class="chip gallery-off-status${!show ? ' selected' : ''}" data-action="gallery" data-id="${exhibition.id}" data-gallery="false" title="갤러리 숨김">
-      ${STATUS_META.HIDDEN.icon} Gallery Off
+      ${STATUS_META.HIDDEN.icon} 갤러리 숨김
     </button>
   `;
 }
@@ -266,7 +226,10 @@ function renderExhibitions(exhibitions) {
   }
 
   if (!filtered.length) {
-    exhibitionList.innerHTML = `<p style="color:var(--muted);font-size:14px;padding:8px 0;">조건에 맞는 전시가 없거나 생성된 전시가 없습니다.</p>`;
+    const message = exhibitions.length
+      ? "조건에 맞는 전시가 없습니다."
+      : "생성된 전시가 없습니다.";
+    renderListState(exhibitionList, message);
     return;
   }
 
@@ -304,7 +267,7 @@ function renderExhibitions(exhibitions) {
             <button class="btn-icon" data-action="delete" data-id="${ex.id}" data-title="${escapeHtml(ex.title_ko)}" title="삭제" aria-label="전시 삭제" style="color:var(--danger);">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><polyline points="3 6 5 6 21 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 11v6M14 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
-            <button class="accordion-toggle" data-action="toggle-accordion" data-id="${ex.id}">
+            <button class="accordion-toggle" aria-label="사진 목록 펼치기" aria-expanded="false" aria-controls="row-body-${ex.id}" data-action="toggle-accordion" data-id="${ex.id}">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </div>
@@ -324,6 +287,7 @@ function renderExhibitions(exhibitions) {
       const exId = Number(row.dataset.id);
       
       row.classList.toggle("expanded");
+      row.querySelector(".accordion-toggle")?.setAttribute("aria-expanded", String(!isExpanded));
       
       if (!isExpanded) {
         const body = document.querySelector(`#row-body-${exId}`);
@@ -606,7 +570,7 @@ function openEditModal(exhibition) {
       <button id="edit-modal-close" class="admin-modal-close" aria-label="닫기">
         <svg width="14" height="14" viewBox="0 0 18 18" fill="none"><path d="M1 1L17 17M17 1L1 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
       </button>
-      <p class="admin-modal-eyebrow">Admin Mode</p>
+      <p class="admin-modal-eyebrow">관리자 모드</p>
       <h2 class="admin-modal-title">전시 수정</h2>
       <form id="edit-form" class="grid-form exhibition-grid-form" data-id="${exhibition.id}">
         <label class="col-span-6">
@@ -624,14 +588,14 @@ function openEditModal(exhibition) {
         <label class="col-span-3">
           상태
           <select name="status">
-            ${["ACTIVE","HIDDEN","ENDED"].map((s) => `<option value="${s}"${s === exhibition.status ? " selected" : ""}>${s}</option>`).join("")}
+            ${["ACTIVE","HIDDEN","ENDED"].map((s) => `<option value="${s}"${s === exhibition.status ? " selected" : ""}>${STATUS_META[s].label}</option>`).join("")}
           </select>
         </label>
         <label class="col-span-3">
           갤러리 표시
           <select name="show_in_gallery">
-            <option value="true"${exhibition.show_in_gallery !== false ? " selected" : ""}>Yes</option>
-            <option value="false"${exhibition.show_in_gallery === false ? " selected" : ""}>No</option>
+            <option value="true"${exhibition.show_in_gallery !== false ? " selected" : ""}>표시</option>
+            <option value="false"${exhibition.show_in_gallery === false ? " selected" : ""}>숨김</option>
           </select>
         </label>
         <label class="col-span-2">
@@ -642,7 +606,7 @@ function openEditModal(exhibition) {
           <div class="location-manage-header">
             <span class="location-manage-title">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-              <span>전시 위치 목록 (Locations)</span>
+              <span>전시 위치 목록</span>
             </span>
             <button type="button" id="btn-add-edit-location" class="btn-add-location-row">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg>
@@ -726,7 +690,6 @@ async function pollPhoto(photoId) {
 
 async function uploadFiles(exhibitionId, files) {
   if (!files.length) return;
-  console.log("=== Upload Debug ===", files.map(f => ({ name: f.name, size: f.size, type: f.type })));
   showToast(`${files.length}개 파일 준비 중...`);
   const formData = new FormData();
   let preparedCount = 0;
@@ -737,16 +700,7 @@ async function uploadFiles(exhibitionId, files) {
       return;
     }
     try {
-      const buffer = await rawFile.arrayBuffer();
-      if (!buffer || buffer.byteLength === 0) {
-        throw new Error("읽은 파일 데이터가 0바이트입니다");
-      }
-      const memoryFile = new File([buffer], rawFile.name || "photo.jpg", {
-        type: rawFile.type || "image/jpeg",
-        lastModified: rawFile.lastModified || Date.now(),
-      });
-      formData.append("files", memoryFile);
-      formData.append("file", memoryFile);
+      formData.append("files", rawFile);
       preparedCount++;
     } catch (readErr) {
       console.error("File read error:", readErr);
@@ -781,12 +735,19 @@ async function uploadFiles(exhibitionId, files) {
 
 // ── Load ──────────────────────────────────────────────────
 async function loadExhibitions() {
+  if (!exhibitionList) return;
+  exhibitionList.setAttribute("aria-busy", "true");
+  renderListState(exhibitionList, "전시 목록을 불러오는 중...");
   try {
     const exhibitions = await api("/api/admin/exhibitions");
+    if (!Array.isArray(exhibitions)) throw new Error("전시 목록 응답이 올바르지 않습니다.");
     cachedExhibitions = exhibitions;
     renderExhibitions(exhibitions);
   } catch (err) {
-    showToast(err.message, "error");
+    cachedExhibitions = [];
+    renderListState(exhibitionList, err.message, { error: true, retry: loadExhibitions });
+  } finally {
+    exhibitionList.setAttribute("aria-busy", "false");
   }
 }
 
@@ -796,15 +757,22 @@ let cachedExhibitions = [];
 async function loadInbox() {
   const grid = document.querySelector("#inbox-grid");
   if (!grid) return;
+  grid.setAttribute("aria-busy", "true");
+  renderListState(grid, "미배정 사진을 불러오는 중...");
   try {
     const [photos, exhibitions] = await Promise.all([
       api("/api/admin/photos/unassigned"),
       api("/api/admin/exhibitions"),
     ]);
+    if (!Array.isArray(photos) || !Array.isArray(exhibitions)) {
+      throw new Error("미배정 사진 목록 응답이 올바르지 않습니다.");
+    }
     cachedExhibitions = exhibitions;
     renderInbox(photos, exhibitions);
   } catch (err) {
-    showToast(err.message, "error");
+    renderListState(grid, err.message, { error: true, retry: loadInbox });
+  } finally {
+    grid.setAttribute("aria-busy", "false");
   }
 }
 
@@ -820,7 +788,7 @@ function renderInbox(photos, exhibitions) {
   }
 
   if (!photos.length) {
-    grid.innerHTML = `<div class="inbox-empty">미배정 사진이 없습니다.</div>`;
+    renderListState(grid, "미배정 사진이 없습니다.", { error: false });
     return;
   }
 
@@ -929,24 +897,30 @@ exhibitionForm?.addEventListener("submit", async (e) => {
 });
 
 const handleRefresh = async () => {
+  try {
   if (document.querySelector("#tab-inbox")?.classList.contains("active")) {
     await Promise.all([loadExhibitions(), loadInbox()]);
   } else {
     await loadExhibitions();
   }
   showToast("새로고침 완료");
+  } catch (error) { showToast(error.message, "error"); }
 };
 
 refreshButton?.addEventListener("click", handleRefresh);
-floatingRefreshButton?.addEventListener("click", handleRefresh);
 
 logoutButton?.addEventListener("click", async () => {
+  const button = document.querySelector('#logout-button');
+  if (button.disabled) return;
+  button.disabled = true;
   try {
-    // Server-side: expire the HttpOnly cookie
-    await fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin" });
-  } catch { /* ignore network errors on logout */ }
-  clearToken();
-  ensureSession();
+    await api('/api/admin/auth/logout', { method: 'POST' });
+    window.location.replace('/admin/');
+  } catch (error) {
+    showToast(error.message + ' 로그아웃되지 않았습니다.', 'error');
+  } finally {
+    button.disabled = false;
+  }
 });
 
 // ── Keyboard: Escape closes any open modal ──────────────────────
@@ -966,6 +940,10 @@ document.addEventListener("keydown", (e) => {
 
 // ── Boot ──────────────────────────────────────────────────
 ensureSession();
+
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) ensureSession();
+});
 
 // ── Theme Toggle ──────────────────────────────────────────
 const themeToggle = document.querySelector("#theme-toggle");
@@ -995,10 +973,9 @@ async function populateCitySelect(citySelect, countryId, selectedCityEn = "") {
     return;
   }
   const iso2 = COUNTRY_DATA[countryId].iso2.toUpperCase();
-  // Load 9MB cities data on-demand only when first needed
+  // Load cities data on-demand only when first needed
   citySelect.innerHTML = `<option value="">도시 목록 불러오는 중...</option>`;
-  const citiesData = await getCitiesData();
-  const cities = citiesData[iso2] || [];
+  const cities = await getCitiesData(iso2);
   citySelect.innerHTML = `<option value="">-- 도시 선택 --</option>` + 
     cities.map(c => {
       const selected = c.name === selectedCityEn ? "selected" : "";

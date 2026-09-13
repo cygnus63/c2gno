@@ -19,11 +19,12 @@ router = APIRouter(prefix="/api/public", tags=["public"])
 @limiter.limit("60/minute")
 def ended_feed(
     request: Request,
-    cursor: int | None = Query(default=None),  # offset-based cursor
-    limit: int = Query(default=12, le=40),
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=12, ge=1, le=40),
     db: Session = Depends(get_db),
 ):
-    offset = cursor or 0
+    from sqlalchemy import or_, and_
+
     query = (
         db.query(Photo, Exhibition)
         .join(Exhibition, Photo.exhibition_id == Exhibition.id)
@@ -32,14 +33,59 @@ def ended_feed(
             Exhibition.status != ExhibitionStatus.HIDDEN,
             Photo.processing_status == ProcessingStatus.READY,
         )
-        .order_by(
-            Exhibition.sort_order.desc(),
-            Photo.sort_key.desc().nulls_last(),
-            Photo.id.desc(),
-        )
     )
-    rows = query.offset(offset).limit(limit + 1).all()
+
+    if cursor:
+        try:
+            c_exh_order_str, c_photo_sort_str, c_photo_id_str = cursor.split("_")
+            c_exh_order = int(c_exh_order_str)
+            c_photo_id = int(c_photo_id_str)
+            if c_exh_order < 0 or c_photo_id < 0:
+                raise ValueError("Cursor components must be non-negative")
+            
+            if c_photo_sort_str == "none":
+                query = query.filter(
+                    or_(
+                        Exhibition.sort_order < c_exh_order,
+                        and_(
+                            Exhibition.sort_order == c_exh_order,
+                            Photo.sort_key.is_(None),
+                            Photo.id < c_photo_id
+                        )
+                    )
+                )
+            else:
+                c_photo_sort = float(c_photo_sort_str)
+                query = query.filter(
+                    or_(
+                        Exhibition.sort_order < c_exh_order,
+                        and_(
+                            Exhibition.sort_order == c_exh_order,
+                            Photo.sort_key < c_photo_sort
+                        ),
+                        and_(
+                            Exhibition.sort_order == c_exh_order,
+                            Photo.sort_key == c_photo_sort,
+                            Photo.id < c_photo_id
+                        ),
+                        and_(
+                            Exhibition.sort_order == c_exh_order,
+                            Photo.sort_key.is_(None)
+                        )
+                    )
+                )
+        except Exception:
+            raise HTTPException(status_code=422, detail="Invalid cursor format")
+
+    query = query.order_by(
+        Exhibition.sort_order.desc(),
+        Photo.sort_key.desc().nulls_last(),
+        Photo.id.desc(),
+    )
+    
+    rows = query.limit(limit + 1).all()
     items = []
+    
     for photo, exhibition in rows[:limit]:
         items.append(
             {
@@ -49,8 +95,14 @@ def ended_feed(
                 "photo": serialize_photo(photo),
             }
         )
-    next_cursor = offset + limit if len(rows) > limit else None
-    return {"items": items, "next_cursor": next_cursor}
+        
+    next_cursor = None
+    if len(rows) > limit:
+        last_photo, last_exh = rows[limit - 1]
+        p_sort = f"{last_photo.sort_key}" if last_photo.sort_key is not None else "none"
+        next_cursor = f"{last_exh.sort_order}_{p_sort}_{last_photo.id}"
+
+    return FeedResponse(items=items, next_cursor=next_cursor)
 
 
 @router.get("/exhibitions/active", response_model=list[ExhibitionRead])
@@ -171,11 +223,11 @@ def render_exhibition_html(slug: str, request: Request) -> HTMLResponse:
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     {image_tag}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=20260910" />
   </head>
   <body data-page="exhibition" data-slug="{html_slug}" data-ga4="{settings.ga4_measurement_id}">
     <div id="visitor-app"></div>
-    <script type="module" src="/exhibition.js"></script>
+    <script type="module" src="/exhibition.js?v=20260910"></script>
   </body>
 </html>"""
     return HTMLResponse(
