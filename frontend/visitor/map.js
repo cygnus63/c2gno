@@ -1,5 +1,5 @@
-import "./app.js?v=20260910";
-import { COUNTRY_DATA } from "./countries.js?v=20260910";
+import "./app.js?v=20260921c";
+import { COUNTRY_DATA } from "./countries.js?v=20260914";
 import { showNotice } from "./status.js";
 
 const _citiesCache = {};

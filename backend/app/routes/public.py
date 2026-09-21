@@ -223,11 +223,12 @@ def render_exhibition_html(slug: str, request: Request) -> HTMLResponse:
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     {image_tag}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-    <link rel="stylesheet" href="/styles.css?v=20260910" />
+    <link rel="stylesheet" href="/styles.css?v=20260921d" />
+    <script src="/transitions.js?v=20260921"></script>
   </head>
   <body data-page="exhibition" data-slug="{html_slug}" data-ga4="{settings.ga4_measurement_id}">
     <div id="visitor-app"></div>
-    <script type="module" src="/exhibition.js?v=20260910"></script>
+    <script type="module" src="/exhibition.js?v=20260921d"></script>
   </body>
 </html>"""
     return HTMLResponse(

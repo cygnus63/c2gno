@@ -3,13 +3,12 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>CiGNo's Portfolio</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>c2gno</title>
   <meta name="view-transition" content="same-origin" />
   <meta name="description" content="그가 담은 순간들을 기록하다" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="c2gno" />
+  <meta property="og:title" content="c2gno | CiGNo's Portfolio" />
   <meta property="og:description" content="그가 담은 순간들을 기록하다" />
   <meta property="og:image" content="opengraph.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -18,14 +17,15 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.documentElement.style.background = t === "dark" ? "#0d0d0d" : "#f8f8f6"; document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css?v=20260910" />
+  <link rel="stylesheet" href="styles.css?v=20260921d" />
 
+  <script src="/transitions.js?v=20260921"></script>
 </head>
 
 <body data-page="home">
   <!-- Intro overlay -->
   <div class="intro-overlay" id="intro-overlay" aria-hidden="true">
-    <script>if(sessionStorage.getItem("c2gno.intro.played")) document.getElementById("intro-overlay").style.display="none";</script>
+    <script>if (sessionStorage.getItem("c2gno.intro.played")) document.getElementById("intro-overlay").style.display = "none";</script>
     <div class="intro-typography">
       Capture Moments,<br>Treasure Memories
     </div>
@@ -72,15 +72,17 @@
           <a href="./gallery.html" class="solid-square-cta">
             <span lang="ko">머물렀던 순간들 속으로</span>
             <span lang="en">Step into the Moments</span>
-            <svg class="cta-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/>
+            <svg class="cta-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.5">
+              <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </a>
           <a href="./exhibition.html" class="solid-square-cta">
             <span lang="ko">시간의 조각들 마주하기</span>
             <span lang="en">Uncover the Archive</span>
-            <svg class="cta-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/>
+            <svg class="cta-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.5">
+              <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </a>
         </div>
@@ -92,7 +94,7 @@
       <div class="section-heading">
         <div>
           <p class="eyebrow" id="home-preview-eyebrow">
-            <span lang="ko">Preview</span>
+            <span lang="ko">미리보기</span>
             <span lang="en">Preview</span>
           </p>
         </div>
@@ -169,7 +171,7 @@
     <div id="lightbox-meta"></div>
   </div>
 
-  <script type="module" src="app.js?v=20260910"></script>
+  <script type="module" src="app.js?v=20260921c"></script>
 </body>
 
 </html>

@@ -301,14 +301,42 @@ function renderBackups(backups) {
 document.querySelector("#btn-create-backup")?.addEventListener("click", async () => {
   const btn = document.querySelector("#btn-create-backup");
   btn.disabled = true;
-  showToast("백업 생성 중입니다...");
+  showToast("백업 준비 중...", "info");
+  
   try {
+    // 1. 비동기 백업 트리거
     await api("/api/admin/backups", { method: "POST" });
-    showToast("백업이 성공적으로 생성되었습니다.");
-    await loadBackups();
+    
+    // 2. 상태 폴링 시작
+    const pollInterval = setInterval(async () => {
+      try {
+        const statusRes = await api("/api/admin/backups/status");
+        
+        if (statusRes.state === "running") {
+          showToast(`[${statusRes.progress}%] ${statusRes.message}`, "info");
+        } else if (statusRes.state === "completed") {
+          clearInterval(pollInterval);
+          showToast("백업이 성공적으로 생성되었습니다.", "success");
+          btn.disabled = false;
+          await loadBackups();
+        } else if (statusRes.state === "skipped") {
+          clearInterval(pollInterval);
+          showToast(statusRes.message, "info"); // 변경 없음 스킵 메시지
+          btn.disabled = false;
+        } else if (statusRes.state === "error") {
+          clearInterval(pollInterval);
+          showToast(statusRes.message, "error");
+          btn.disabled = false;
+        }
+      } catch (err) {
+        clearInterval(pollInterval);
+        showToast("상태 확인 중 오류: " + err.message, "error");
+        btn.disabled = false;
+      }
+    }, 1000); // 1초마다 상태 확인
+    
   } catch (err) {
     showToast(err.message, "error");
-  } finally {
     btn.disabled = false;
   }
 });

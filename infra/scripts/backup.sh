@@ -11,7 +11,7 @@ ENV_FILE=".env"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 BACKUP_NAME="c2gno_backup_$TIMESTAMP"
 BACKUP_PATH="$BACKUP_DIR/$BACKUP_NAME"
-KEEP_DAYS=30
+KEEP_COUNT=10
 
 echo "Starting backup process..."
 
@@ -59,9 +59,8 @@ cd ..
 
 echo "Backup completed successfully: $BACKUP_DIR/${BACKUP_NAME}.tar.gz"
 
-# 5. Clean up old backups
-echo "Cleaning up backups older than $KEEP_DAYS days..."
-# Use find to remove files older than KEEP_DAYS. Note: syntax may vary slightly between Mac and Linux.
-find "$BACKUP_DIR" -name "c2gno_backup_*.tar.gz" -type f -mtime +$KEEP_DAYS -exec rm {} \;
+# 5. Clean up old backups (Count-based retention)
+echo "Keeping the most recent $KEEP_COUNT backups and deleting older ones..."
+ls -t "$BACKUP_DIR"/c2gno_backup_*.tar.gz 2>/dev/null | awk "NR>$KEEP_COUNT" | xargs -I {} rm -f {}
 
 echo "Backup script finished."

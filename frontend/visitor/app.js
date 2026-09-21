@@ -1,13 +1,15 @@
+import { setMasonrySpan, flushMasonry, imageDimensions } from "./masonry.js?v=20260921c";
+import { observeReveal, clearReveals } from "./reveal.js?v=20260921c";
 import { showNotice, clearNotice } from "./status.js";
 import { fetchJson } from "./request.js";
 import "./dialogs.js";
-import { COUNTRY_DATA } from "./countries.js?v=20260910";
+import { COUNTRY_DATA } from "./countries.js?v=20260914";
 
 // cities.js (~9MB) is loaded on-demand only when admin exhibition forms need it
 let _CITIES_DATA = null;
 async function getCitiesData() {
   if (!_CITIES_DATA) {
-    const mod = await import("./cities.js?v=20260910");
+    const mod = await import("./cities.js?v=20260914");
     _CITIES_DATA = mod.CITIES_DATA;
   }
   return _CITIES_DATA;
@@ -384,6 +386,8 @@ function renderExhibitions(exhibitions) {
   const archiveHeading = qs("#archive-section-heading");
   if (!activeGrid || !archiveGrid) return;
 
+  clearReveals(activeGrid);
+  clearReveals(archiveGrid);
   const isEditMode = !!(state.adminIdentity && state.editMode);
   const activeExhibitions = exhibitions.filter(e => {
     if (e.status === "HIDDEN" && !isEditMode) return false;
@@ -445,6 +449,10 @@ function renderExhibitions(exhibitions) {
     archiveGrid.innerHTML = "";
   }
 
+  [activeGrid, archiveGrid].forEach(grid => {
+    grid.querySelectorAll(".exhibition-card").forEach(observeReveal);
+  });
+
   // If nothing at all, show fallback in active grid
   if (!exhibitions.length) {
     if (activeHeading) activeHeading.style.display = "";
@@ -469,13 +477,32 @@ function renderCarousel(items) {
   const doubled = [...selection, ...selection];
   track.innerHTML = doubled
     .map(
-      (item) => `
+      (item) => {
+        const titleKo = item.exhibition_title_ko || item.exhibition_title_en || '';
+        const titleEn = item.exhibition_title_en || item.exhibition_title_ko || '';
+        const altText = state.lang === 'ko' ? (titleKo || titleEn) : (titleEn || titleKo);
+        return `
       <article class="carousel-card">
-        <img src="${escapeHtml(item.photo.thumb_url || item.photo.webp_url)}" alt="${escapeHtml(item.exhibition_title_ko)}" />
+        <img ${imageDimensions(item.photo)} decoding="async" src="${escapeHtml(item.photo.thumb_url || item.photo.webp_url)}" alt="${escapeHtml(altText)}" />
+        <div class="photo-overlay">
+          <span class="photo-title">
+            <span lang="ko">${escapeHtml(titleKo)}</span>
+            <span lang="en">${escapeHtml(titleEn)}</span>
+          </span>
+        </div>
       </article>
-    `
+    `;
+      }
     )
     .join("");
+
+  // Attach click events
+  const cards = track.querySelectorAll('.carousel-card');
+  cards.forEach((card, idx) => {
+    card.addEventListener('click', () => {
+      openLightbox(doubled[idx], null, { hideArrows: true });
+    });
+  });
 
   // Wait for all images to load to calculate accurate track width for Safari/iOS
   const imgs = Array.from(track.querySelectorAll("img"));
@@ -519,7 +546,7 @@ function updateLightboxNav() {
   }
 }
 
-function openLightbox(item, direction) {
+function openLightbox(item, direction, options = {}) {
   const lightbox = qs("#lightbox");
   const image = qs("#lightbox-image");
   const meta = qs("#lightbox-meta");
@@ -532,6 +559,12 @@ function openLightbox(item, direction) {
   // Reset zoom when navigating
   resetLightboxZoom();
   
+  if (options.hideArrows) {
+    lightbox.classList.add("lightbox-no-nav");
+  } else {
+    lightbox.classList.remove("lightbox-no-nav");
+  }
+
   const idx = state.feedItems.findIndex(i => i.photo.id === item.photo.id);
   const prevBtn = qs("#lightbox-prev");
   const nextBtn = qs("#lightbox-next");
@@ -604,85 +637,48 @@ const masonryObserver = new ResizeObserver((entries) => {
   }
 });
 
-const supportsScrollDriven = window.CSS && CSS.supports && CSS.supports("animation-timeline", "view()");
-const revealObserver = supportsScrollDriven ? null : new IntersectionObserver((entries, observer) => {
-  entries.forEach((entry) => {
-    if (entry.isIntersecting) {
-      entry.target.classList.add("revealed");
-      observer.unobserve(entry.target);
-    }
-  });
-}, { threshold: 0.05, rootMargin: "0px 0px -20px 0px" });
 
 function resizeMasonryItems() {
   const grid = qs("#feed-grid");
   if (!grid) return;
   const cards = Array.from(grid.querySelectorAll(".photo-item"));
   if (!cards.length) return;
-  
-  const rowHeight = 1; // grid-auto-rows: 1px
-  const gapStr = window.getComputedStyle(grid).columnGap;
-  const gap = gapStr === 'normal' ? 0 : (parseInt(gapStr, 10) || 16);
-  
-  // Phase 1: Write - Reset all spans to auto
-  cards.forEach(card => card.style.gridRowEnd = 'auto');
-  
-  // Phase 2: Read - Measure natural heights
-  const measurements = cards.map(card => {
-    const h = card.getBoundingClientRect().height;
-    const mbStr = window.getComputedStyle(card).marginBottom;
-    const mb = parseInt(mbStr, 10) || 0;
-    return { card, h, mb };
-  });
-  
-  // Phase 3: Write - Apply calculated spans
-  measurements.forEach(({ card, h, mb }) => {
-    const span = Math.ceil((h + mb + gap) / rowHeight);
-    card.style.gridRowEnd = `span ${span}`;
-  });
+  cards.forEach(card => setMasonrySpan(card));
 }
 
-function setMasonrySpan(card) {
-  // Keeping this for the ResizeObserver for individual cards, but it shouldn't cause global thrashing if called sparsely.
-  const grid = card.closest("#feed-grid");
-  if (!grid) return;
-  const rowHeight = 1;
-  const gapStr = window.getComputedStyle(grid).columnGap;
-  const gap = gapStr === 'normal' ? 0 : (parseInt(gapStr, 10) || 16);
-  
-  card.style.gridRowEnd = 'auto';
-  const h = card.getBoundingClientRect().height;
-  const mbStr = window.getComputedStyle(card).marginBottom;
-  const mb = parseInt(mbStr, 10) || 0;
-  const span = Math.ceil((h + mb + gap) / rowHeight);
-  card.style.gridRowEnd = `span ${span}`;
-}
 
 function renderFeed(items, replace = false) {
   const grid = qs("#feed-grid");
   if (!grid) return;
-  if (replace) grid.innerHTML = "";
+  if (replace) {
+    clearReveals(grid);
+    grid.querySelectorAll("img").forEach(img => masonryObserver.unobserve(img));
+    grid.innerHTML = "";
+  }
   const fragment = document.createDocumentFragment();
   items.forEach((item) => {
     const card = document.createElement("div");
     card.className = "photo-item admin-manageable";
-    const title = escapeHtml(state.lang === "ko" ? item.exhibition_title_ko : item.exhibition_title_en);
+    const titleKo = item.exhibition_title_ko || item.exhibition_title_en || '';
+    const titleEn = item.exhibition_title_en || item.exhibition_title_ko || '';
+    const altTitle = state.lang === "ko" ? (titleKo || titleEn) : (titleEn || titleKo);
     card.innerHTML = `
       ${buildPhotoActions(item.photo.id)}
-      <img src="${escapeHtml(item.photo.thumb_url || item.photo.webp_url)}" alt="${escapeHtml(title)}" onerror="this.closest('.photo-item').style.display='none'" />
+      <img ${imageDimensions(item.photo)} decoding="async" src="${escapeHtml(item.photo.thumb_url || item.photo.webp_url)}" alt="${escapeHtml(altTitle)}" onerror="this.closest('.photo-item').style.display='none'" />
       <div class="photo-overlay">
-        <span class="photo-title">${title}</span>
+        <span class="photo-title">
+          <span lang="ko">${escapeHtml(titleKo)}</span>
+          <span lang="en">${escapeHtml(titleEn)}</span>
+        </span>
       </div>
       <div class="photo-glare"></div>
     `;
     const img = card.querySelector("img");
     if (img) {
       if (img.complete) {
-        img.classList.add("loaded");
         setMasonrySpan(card);
       } else {
         img.addEventListener("load", () => {
-          img.classList.add("loaded");
           setMasonrySpan(card);
         }, { once: true });
       }
@@ -703,14 +699,19 @@ function renderFeed(items, replace = false) {
         glare.style.opacity = '0';
       });
     }
-    if (revealObserver) revealObserver.observe(card);
+    observeReveal(card);
     fragment.appendChild(card);
   });
   grid.appendChild(fragment);
+  resizeMasonryItems();
+  flushMasonry();
 }
 
-// Window resize fallback just in case
+// Window resize fallback: only recalculate if the width changed (avoids mobile address-bar scroll jumps)
+let lastWindowWidth = window.innerWidth;
 window.addEventListener("resize", () => {
+  if (window.innerWidth === lastWindowWidth) return;
+  lastWindowWidth = window.innerWidth;
   if (qs("#feed-grid")) resizeMasonryItems();
 });
 
@@ -1355,6 +1356,7 @@ function setupGlobalActions() {
 
   // Lightbox prev/next
   qs("#lightbox-prev")?.addEventListener("click", () => {
+    if (qs("#lightbox")?.classList.contains("lightbox-no-nav")) return;
     if (!state.feedItems.length) return;
     const img = qs("#lightbox-image");
     const currentSrc = img?.src || "";
@@ -1363,6 +1365,7 @@ function setupGlobalActions() {
     if (idx > 0) openLightbox(state.feedItems[idx - 1], 'prev');
   });
   qs("#lightbox-next")?.addEventListener("click", async () => {
+    if (qs("#lightbox")?.classList.contains("lightbox-no-nav")) return;
     if (!state.feedItems.length) return;
     const img = qs("#lightbox-image");
     const currentSrc = img?.src || "";
@@ -1481,8 +1484,8 @@ function setupGlobalActions() {
       }
       lastTapTime = now;
 
-      // Swipe navigation (only when NOT zoomed)
-      if (lbZoomScale <= 1) {
+      // Swipe navigation (only when NOT zoomed and NOT in no-nav mode)
+      if (lbZoomScale <= 1 && !lightboxEl.classList.contains("lightbox-no-nav")) {
         const touchEndX = e.changedTouches[0].clientX;
         const touchEndY = e.changedTouches[0].clientY;
         const diffX = touchEndX - touchStartX;
@@ -1608,29 +1611,7 @@ async function init() {
 
   if (page === 'home') await loadHomePreview();
 
-  // Page transition: intercept internal nav links for fade-out effect (Fallback)
-  document.addEventListener("click", (e) => {
-    // If browser supports View Transitions, let native navigation handle it!
-    if (window.CSS && CSS.supports && CSS.supports("view-transition-name", "none")) {
-      return;
-    }
 
-    const anchor = e.target.closest("a[href]");
-    if (!anchor) return;
-    const href = anchor.getAttribute("href");
-    // Skip: external, mailto, hash-only, new-tab, admin actions, navbar links
-    if (
-      !href ||
-      href.startsWith("mailto:") ||
-      href.startsWith("#") ||
-      href.startsWith("http") ||
-      anchor.target === "_blank" ||
-      anchor.hasAttribute("data-admin-close")
-    ) return;
-    e.preventDefault();
-    document.body.classList.add("page-leaving");
-    setTimeout(() => { window.location.href = href; }, 400);
-  });
 }
 
 init();

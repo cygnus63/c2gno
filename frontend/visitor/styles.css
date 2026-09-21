@@ -285,7 +285,7 @@ html[data-theme="dark"] .theme-light-only { display: none !important; }
 
 /* ── Home Hero ───────────────────────────────────────────── */
 .home-hero {
-  padding: 128px 0;
+  padding: 80px 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 80px;
@@ -441,6 +441,7 @@ body[data-slug] .section-heading {
 /* carousel always running — no hover pause */
 
 .carousel-card {
+  position: relative;
   height: 220px;
   flex: 0 0 auto;
   overflow: hidden;
@@ -451,6 +452,7 @@ body[data-slug] .section-heading {
   background-image: linear-gradient(90deg, var(--surface-2) 0px, var(--surface-3) 50%, var(--surface-2) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite linear;
+  cursor: pointer;
 }
 
 .carousel-card img {
@@ -646,7 +648,6 @@ body[data-page="exhibition"] .exhibition-hero-content .admin-inline-actions .tog
   cursor: pointer;
   position: relative;
   width: 100%;
-  will-change: filter;
   align-self: start;
   background: var(--surface-2);
   background-image: linear-gradient(90deg, var(--surface-2) 0px, var(--surface-3) 50%, var(--surface-2) 100%);
@@ -672,6 +673,7 @@ body[data-page="exhibition"] .exhibition-hero-content .admin-inline-actions .tog
 
 #feed-grid .photo-item img {
   width: 100%;
+  height: auto;
   display: block;
   opacity: 0;
   transition: opacity 0.5s ease, filter 0.8s cubic-bezier(0.25, 1, 0.5, 1), transform 0.8s cubic-bezier(0.25, 1, 0.5, 1);
@@ -688,17 +690,20 @@ body[data-page="exhibition"] .exhibition-hero-content .admin-inline-actions .tog
   opacity: 1;
 }
 
-#feed-grid .photo-item .photo-overlay {
+#feed-grid .photo-item .photo-overlay,
+.carousel-card .photo-overlay {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: flex-end;
   padding: 24px 16px;
   z-index: 1;
+  pointer-events: none;
 }
 
 /* gradient layer via ::after for smooth opacity transition */
-#feed-grid .photo-item .photo-overlay::after {
+#feed-grid .photo-item .photo-overlay::after,
+.carousel-card .photo-overlay::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -714,45 +719,48 @@ body[data-page="exhibition"] .exhibition-hero-content .admin-inline-actions .tog
   transition: opacity 0.55s cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
-#feed-grid .photo-item:hover .photo-overlay::after {
+#feed-grid .photo-item:hover .photo-overlay::after,
+.carousel-card:hover .photo-overlay::after {
   opacity: 1;
 }
 
-#feed-grid .photo-item .photo-title {
+#feed-grid .photo-item .photo-title,
+.carousel-card .photo-title {
   color: #fff;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
+  line-height: 1.4;
+  max-width: 100%;
   opacity: 0;
   transform: translateY(6px);
   transition: opacity 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94), transform 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
-#feed-grid .photo-item:hover .photo-title {
+#feed-grid .photo-item:hover .photo-title,
+.carousel-card:hover .photo-title {
   opacity: 1;
   transform: translateY(0);
 }
 
-/* ── Scroll-driven Animations (Progressive Enhancement) ── */
-@supports (animation-timeline: view()) {
-  #feed-grid .photo-item,
-  #exhibition-grid .exhibition-card,
-  #exhibition-grid-archive .exhibition-card {
-    animation: reveal-up linear both;
-    animation-timeline: view();
-    animation-range: entry 5% cover 15%;
-  }
+/* Image-ready, one-time staggered reveals shared by gallery and exhibitions. */
+/* A single card fade owns opacity; image fades would multiply it. */
+#feed-grid .photo-item.reveal-managed img {
+  opacity: 1;
+  transition: filter 0.3s ease, transform 0.3s ease;
+}
+#feed-grid .photo-item.reveal-managed,
+.exhibition-card.reveal-managed .exhibition-card-thumb {
+  animation: none;
+  background: var(--surface-2);
+}
+.reveal-pending { opacity: 0; }
+.reveal-pending:focus-within { opacity: 1; }
 
-  @keyframes reveal-up {
-    from {
-      opacity: 0;
-      transform: translateY(40px) scale(0.98);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
+@media (prefers-reduced-motion: reduce) {
+  .reveal-pending { opacity: 1; }
+  #feed-grid .photo-item img,
+  .exhibition-card-thumb img { transition: none; }
 }
 
 #feed-sentinel {
@@ -812,7 +820,6 @@ body[data-page="exhibition"] .exhibition-hero-content .admin-inline-actions .tog
 }
 
 .feed-card {
-  will-change: filter;
 }
 
 .feed-card:hover img { filter: brightness(1.06); }
@@ -1119,7 +1126,7 @@ body:not([data-admin-edit="true"]) .admin-inline-actions {
   flex-direction: column;
   justify-content: center;
   gap: 16px;
-  padding: var(--sp-xl) var(--sp-xl);
+  padding: clamp(24px, 4vh, 48px) var(--sp-xl);
   border-left: 1px solid var(--line);
 }
 
@@ -1176,7 +1183,7 @@ body:not([data-admin-edit="true"]) .admin-inline-actions {
 }
 
 .about-quote {
-  margin: 32px 0 0;
+  margin: 16px 0;
   padding: 24px 0;
   border: none;
   border-top: 1px solid var(--line);
@@ -1296,6 +1303,7 @@ body:not([data-admin-edit="true"]) .admin-inline-actions {
 .lightbox-nav:hover { color: #fff; }
 .lightbox-nav-prev { left: 32px; }
 .lightbox-nav-next { right: 32px; }
+.lightbox.lightbox-no-nav .lightbox-nav { display: none !important; }
 
 /* ── Upload Drop Zone ───────────────────────────────────── */
 .admin-upload-drop {
@@ -1969,6 +1977,9 @@ html[data-theme="dark"] .theme-icon-moon { opacity: 1; }
   .carousel-card {
     height: 154px;
   }
+  .carousel-card .photo-overlay {
+    padding: 16px 12px;
+  }
 
   /* Page hero (Gallery, Exhibition, About): equal top/bottom, compact */
   .page-hero {
@@ -2291,35 +2302,45 @@ html[data-theme="dark"] body.header-scrolled .site-header {
   * { scrollbar-width: none; }
 }
 
-/* Enable Cross-Document View Transitions (MPA) in supported browsers (Chrome 126+) */
+/* Cross-document navigation keeps the previous screen visible until arrival. */
 @view-transition {
   navigation: auto;
 }
 
-/* ── Page Transition Fade ─────────────────────────────────
-   탭 전환 시 fade-out → fade-in 부드러운 효과             */
-@supports not (view-transition-name: none) {
-  main, .site-footer, .site-header, .bottom-controls {
-    animation: pageEnter 0.4s ease both;
+::view-transition-old(root) {
+  animation: pageLeave 280ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+::view-transition-new(root) {
+  animation: pageEnter 280ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* An arrival fade also works without cross-document transition support.
+   Only animate content so fixed navigation stays stable. */
+html.page-transition-fallback main {
+  animation: pageEnter 240ms ease-out both;
+}
+
+@keyframes pageEnter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pageLeave {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  html.page-transition-fallback main {
+    animation: none;
   }
-  
-  @keyframes pageEnter {
-    from { opacity: 0; }
-    to   { opacity: 1; }
-  }
-  
-  body.page-leaving main,
-  body.page-leaving .site-footer,
-  body.page-leaving .site-header,
-  body.page-leaving .bottom-controls {
-    animation: pageLeave 0.4s ease forwards;
-    pointer-events: none;
-  }
-  
-  @keyframes pageLeave {
-    from { opacity: 1; }
-    to   { opacity: 0; }
-  }
+
+  html { scroll-behavior: auto; }
 }
 
 /* Language Toggles */
@@ -3084,3 +3105,7 @@ h1, h2, h3, p, .exhibition-card { overflow-wrap: anywhere; }
   font-weight: 600;
   cursor: pointer;
 }
+
+/* Exhibition entrance is one cover-ready fade, without nested page fades. */
+#visitor-app.exhibition-entering { opacity: 0; }
+html.page-transition-fallback body[data-page="exhibition"] main { animation: none; }

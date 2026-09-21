@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import tarfile
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -15,6 +16,25 @@ from fastapi import HTTPException
 
 from .config import get_settings
 
+# Global Lock to prevent concurrent backup/restore/upload operations
+_backup_lock = threading.Lock()
+
+# Global state to track backup progress
+_backup_status = {
+    "state": "idle", # "idle", "running", "completed", "skipped", "error"
+    "message": "",
+    "progress": 0
+}
+
+def set_backup_status(state: str, message: str, progress: int):
+    global _backup_status
+    _backup_status["state"] = state
+    _backup_status["message"] = message
+    _backup_status["progress"] = progress
+
+def get_backup_status() -> dict:
+    global _backup_status
+    return _backup_status
 
 def get_backups_dir() -> Path:
     settings = get_settings()
@@ -22,18 +42,28 @@ def get_backups_dir() -> Path:
     backup_dir.mkdir(parents=True, exist_ok=True)
     return backup_dir
 
+def get_db_data_version(db_path: Path) -> int:
+    """SQLite PRAGMA data_version을 읽어와서 WAL 모드에서도 정확한 변경 횟수를 감지합니다."""
+    if not db_path.exists():
+        return -1
+    try:
+        # uri=True enables read-only if possible, but basic connect is fine
+        with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as conn:
+            cursor = conn.cursor()
+            cursor.execute("PRAGMA data_version;")
+            row = cursor.fetchone()
+            return row[0] if row else -1
+    except Exception:
+        # Fallback to mtime if ro mode fails
+        return int(db_path.stat().st_mtime)
 
 def get_current_state_fingerprint(settings) -> str:
     """시스템의 현재 상태(DB, Storage)에 대한 고유 지문을 생성합니다."""
-    # 1. DB mtime and size
-    db_path = settings.db_file_path
-    if db_path.exists():
-        db_stat = db_path.stat()
-        db_info = f"{db_stat.st_size}_{db_stat.st_mtime}"
-    else:
-        db_info = "no_db"
+    # 1. DB (PRAGMA data_version 활용)
+    data_version = get_db_data_version(settings.db_file_path)
+    db_info = f"db_v{data_version}"
 
-    # 2. Storage info (using file count, sizes, and max mtime to be fast)
+    # 2. Storage info
     storage_path = settings.nas_photo_root
     if storage_path.exists():
         files = []
@@ -52,102 +82,117 @@ def get_current_state_fingerprint(settings) -> str:
 
     return hashlib.md5(f"{db_info}|{storage_info}".encode('utf-8')).hexdigest()
 
-
-def _cleanup_old_backups(backup_dir: Path, keep_days: int = 30):
-    """지정된 날짜가 지난 백업 파일들을 삭제합니다."""
-    now = time.time()
-    for file_path in backup_dir.glob("c2gno_backup_*.tar.gz"):
-        stat = file_path.stat()
-        if stat.st_mtime < now - (keep_days * 86400):
-            try:
-                file_path.unlink()
-            except Exception:
-                pass
-
-
-def create_backup() -> str:
-    settings = get_settings()
-    backup_dir = get_backups_dir()
-    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_name = f"c2gno_backup_{timestamp}"
-    archive_path = backup_dir / f"{backup_name}.tar.gz"
+def _cleanup_old_backups(backup_dir: Path, keep_count: int = 10):
+    """최신 N개의 백업만 보존하고 나머지는 삭제합니다."""
+    files = list(backup_dir.glob("c2gno_backup_*.tar.gz"))
+    if len(files) <= keep_count:
+        return
+        
+    files.sort(key=lambda x: x.stat().st_mtime, reverse=True)
     
-    state_file = backup_dir / ".backup_state.json"
-    
-    # 1. 상태 지문 확인 (데이터 변경 감지)
-    current_fingerprint = get_current_state_fingerprint(settings)
-    
-    if state_file.exists():
+    for file_path in files[keep_count:]:
         try:
-            with open(state_file, "r") as f:
-                last_state = json.load(f)
-            last_fingerprint = last_state.get("fingerprint")
-            last_backup_filename = last_state.get("last_backup_filename")
-            
-            # 변경이 없고 이전 백업 파일이 온전히 존재한다면 -> 하드링크 생성!
-            if current_fingerprint == last_fingerprint and last_backup_filename:
-                last_backup_path = backup_dir / last_backup_filename
-                if last_backup_path.exists():
-                    os.link(last_backup_path, archive_path)
-                    
-                    # 상태 파일 갱신 (새로운 백업 파일 이름으로)
-                    with open(state_file, "w") as f:
-                        json.dump({
-                            "fingerprint": current_fingerprint,
-                            "last_backup_filename": archive_path.name
-                        }, f)
-                    
-                    _cleanup_old_backups(backup_dir, keep_days=30)
-                    return archive_path.name
+            file_path.unlink()
         except Exception:
-            pass # 상태 읽기 실패 시 무시하고 새로 백업 진행
+            pass
 
-    # 2. 변경이 감지되었거나 최초 백업인 경우 (새로 압축)
-    with tempfile.TemporaryDirectory() as temp_dir:
-        temp_dir_path = Path(temp_dir)
+def create_backup(is_manual: bool = False) -> str:
+    if not _backup_lock.acquire(blocking=False):
+        set_backup_status("error", "다른 백업/복원 작업이 이미 진행 중입니다.", 0)
+        raise Exception("Backup is already running.")
+
+    try:
+        settings = get_settings()
+        backup_dir = get_backups_dir()
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_name = f"c2gno_backup_{timestamp}"
+        final_archive_path = backup_dir / f"{backup_name}.tar.gz"
         
-        # Backup SQLite Database safely using SQLite online backup API
-        temp_db_path = temp_dir_path / "app.db"
-        try:
-            source_conn = sqlite3.connect(settings.db_file_path)
-            dest_conn = sqlite3.connect(temp_db_path)
-            source_conn.backup(dest_conn)
-            dest_conn.close()
-            source_conn.close()
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Database backup failed: {e}")
+        state_file = backup_dir / ".backup_state.json"
         
-        # Archive DB and Storage Directory
-        try:
-            with tarfile.open(archive_path, "w:gz") as tar:
-                # Add database
-                tar.add(temp_db_path, arcname=f"{backup_name}/app.db")
+        set_backup_status("running", "데이터 상태 확인 중...", 10)
+        
+        current_fingerprint = get_current_state_fingerprint(settings)
+        
+        if state_file.exists():
+            try:
+                with open(state_file, "r") as f:
+                    last_state = json.load(f)
+                last_fingerprint = last_state.get("fingerprint")
+                last_backup_filename = last_state.get("last_backup_filename")
                 
-                # Add storage
-                if settings.nas_photo_root.exists():
-                    tar.add(settings.nas_photo_root, arcname=f"{backup_name}/storage")
-        except Exception as e:
-            if archive_path.exists():
-                archive_path.unlink()
-            raise HTTPException(status_code=500, detail=f"Archive creation failed: {e}")
+                if current_fingerprint == last_fingerprint and last_backup_filename:
+                    last_backup_path = backup_dir / last_backup_filename
+                    if last_backup_path.exists():
+                        if is_manual:
+                            set_backup_status("skipped", "데이터 변경사항이 없어 백업을 건너뛰었습니다.", 100)
+                            return "skipped"
+                        else:
+                            set_backup_status("running", "변경 없음 감지: 하드링크 생성 중...", 50)
+                            os.link(last_backup_path, final_archive_path)
+                            with open(state_file, "w") as f:
+                                json.dump({
+                                    "fingerprint": current_fingerprint,
+                                    "last_backup_filename": final_archive_path.name
+                                }, f)
+                            _cleanup_old_backups(backup_dir, keep_count=10)
+                            set_backup_status("completed", "백업 생성 완료", 100)
+                            return final_archive_path.name
+            except Exception:
+                pass 
 
-    # 3. 새로운 백업 상태 저장
-    with open(state_file, "w") as f:
-        json.dump({
-            "fingerprint": current_fingerprint,
-            "last_backup_filename": archive_path.name
-        }, f)
+        set_backup_status("running", "데이터베이스 백업 중...", 30)
+        
+        # 임시 디렉토리에서 압축 진행 (노출 방지)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_dir_path = Path(temp_dir)
+            temp_db_path = temp_dir_path / "app.db"
+            temp_archive_path = temp_dir_path / f"{backup_name}.tar.gz"
+            
+            try:
+                source_conn = sqlite3.connect(settings.db_file_path)
+                dest_conn = sqlite3.connect(temp_db_path)
+                source_conn.backup(dest_conn)
+                dest_conn.close()
+                source_conn.close()
+            except Exception as e:
+                raise Exception(f"Database backup failed: {e}")
+            
+            set_backup_status("running", "사진 및 미디어 저장소 압축 중...", 60)
+            
+            try:
+                with tarfile.open(temp_archive_path, "w:gz") as tar:
+                    # 내부 최상위 폴더명 의존성 제거: 루트에 바로 추가
+                    tar.add(temp_db_path, arcname="app.db")
+                    if settings.nas_photo_root.exists():
+                        tar.add(settings.nas_photo_root, arcname="storage")
+            except Exception as e:
+                raise Exception(f"Archive creation failed: {e}")
 
-    # 4. 30일 경과된 기존 백업 삭제
-    _cleanup_old_backups(backup_dir, keep_days=30)
+            set_backup_status("running", "최종 파일 기록 중...", 90)
+            # 원자적 이동 (Atomic move)
+            shutil.move(temp_archive_path, final_archive_path)
 
-    return archive_path.name
+        with open(state_file, "w") as f:
+            json.dump({
+                "fingerprint": current_fingerprint,
+                "last_backup_filename": final_archive_path.name
+            }, f)
 
+        _cleanup_old_backups(backup_dir, keep_count=10)
+
+        set_backup_status("completed", "백업 생성 완료", 100)
+        return final_archive_path.name
+        
+    except Exception as err:
+        set_backup_status("error", f"오류 발생: {str(err)}", 0)
+        raise
+    finally:
+        _backup_lock.release()
 
 def list_backups() -> list[dict]:
     backup_dir = get_backups_dir()
     backups = []
-    
     for file_path in backup_dir.glob("c2gno_backup_*.tar.gz"):
         stat = file_path.stat()
         backups.append({
@@ -155,75 +200,119 @@ def list_backups() -> list[dict]:
             "size": stat.st_size,
             "created_at": datetime.datetime.fromtimestamp(stat.st_mtime).isoformat()
         })
-    
-    # Sort by creation date descending
     backups.sort(key=lambda x: x["created_at"], reverse=True)
     return backups
 
-
 def restore_backup(filename: str):
-    settings = get_settings()
-    if ".." in filename or "/" in filename or "\\" in filename:
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    backup_dir = get_backups_dir()
-    archive_path = backup_dir / filename
-    
-    if not archive_path.exists() or not archive_path.is_file():
-        raise HTTPException(status_code=404, detail="Backup archive not found")
-    
-    with tempfile.TemporaryDirectory() as temp_dir:
-        temp_dir_path = Path(temp_dir)
+    if not _backup_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Backup or restore is currently in progress. Please wait.")
         
-        try:
-            with tarfile.open(archive_path, "r:gz") as tar:
-                for member in tar.getmembers():
-                    if member.name.startswith('/') or '..' in member.name:
-                        raise HTTPException(400, "Invalid archive member path")
-                tar.extractall(path=temp_dir_path, filter="data")
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to extract archive: {e}")
+    try:
+        settings = get_settings()
+        if ".." in filename or "/" in filename or "\\" in filename:
+            raise HTTPException(status_code=400, detail="Invalid filename")
             
-        # Archive content is expected to be under a folder named as the archive basename
-        archive_basename = filename.replace(".tar.gz", "")
-        extracted_base = temp_dir_path / archive_basename
+        backup_dir = get_backups_dir()
+        archive_path = backup_dir / filename
         
-        extracted_db = extracted_base / "app.db"
-        extracted_storage = extracted_base / "storage"
+        if not archive_path.exists() or not archive_path.is_file():
+            raise HTTPException(status_code=404, detail="Backup archive not found")
         
-        if not extracted_db.exists():
-            raise HTTPException(status_code=400, detail="Invalid backup archive: missing app.db")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_dir_path = Path(temp_dir)
+            extracted_base = temp_dir_path
             
-        # 2. Restore Database
-        try:
-            shutil.move(extracted_db, settings.db_file_path)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to restore database: {e}")
-            
-        # 3. Restore Storage Directory
-        if extracted_storage.exists():
+            # 1. 압축 해제 및 구조 자동 감지
             try:
-                for item in settings.nas_photo_root.iterdir():
-                    if item.is_dir():
-                        shutil.rmtree(item)
-                    else:
-                        item.unlink()
+                with tarfile.open(archive_path, "r:gz") as tar:
+                    names = tar.getnames()
+                    if not names:
+                        raise Exception("Archive is empty")
                         
-                for item in extracted_storage.iterdir():
-                    if item.is_dir():
-                        shutil.copytree(item, settings.nas_photo_root / item.name)
-                    else:
-                        shutil.copy2(item, settings.nas_photo_root / item.name)
+                    # 구버전(최상위 폴더 존재) 감지
+                    is_legacy = False
+                    if "app.db" not in names and any(n.endswith("/app.db") for n in names):
+                        is_legacy = True
+                        archive_basename = filename.replace(".tar.gz", "")
+                        extracted_base = temp_dir_path / archive_basename
+                        
+                    for member in tar.getmembers():
+                        if member.name.startswith('/') or '..' in member.name:
+                            raise HTTPException(400, "Invalid archive member path")
+                    tar.extractall(path=temp_dir_path, filter="data")
             except Exception as e:
-                raise HTTPException(status_code=500, detail=f"Failed to restore storage directory: {e}")
+                raise HTTPException(status_code=500, detail=f"Failed to extract archive: {e}")
+                
+            extracted_db = extracted_base / "app.db"
+            extracted_storage = extracted_base / "storage"
+            
+            if not extracted_db.exists():
+                raise HTTPException(status_code=400, detail="Invalid backup archive: missing app.db")
+                
+            # 2. 롤백을 위한 현재 데이터 안전 이동 (Atomic Rollback 준비)
+            rollback_dir = backup_dir / f"rollback_prep_{int(time.time())}"
+            rollback_dir.mkdir(parents=True, exist_ok=True)
+            
+            try:
+                # Move current DB
+                if settings.db_file_path.exists():
+                    shutil.move(settings.db_file_path, rollback_dir / "app.db")
+                
+                # Move current storage (rename is atomic and fast)
+                if settings.nas_photo_root.exists():
+                    settings.nas_photo_root.rename(rollback_dir / "storage")
+                    
+            except Exception as prep_err:
+                # 복원 시작 전에 실패한 경우 제자리로
+                if (rollback_dir / "app.db").exists():
+                    shutil.move(rollback_dir / "app.db", settings.db_file_path)
+                if (rollback_dir / "storage").exists():
+                    (rollback_dir / "storage").rename(settings.nas_photo_root)
+                shutil.rmtree(rollback_dir, ignore_errors=True)
+                raise HTTPException(status_code=500, detail=f"Failed to prepare rollback environment: {prep_err}")
 
-    # 복원 후 상태 지문을 삭제하여, 다음 백업 시 무조건 새로 압축하도록 강제 (안전성 보장)
-    state_file = backup_dir / ".backup_state.json"
-    if state_file.exists():
-        try:
-            state_file.unlink()
-        except Exception:
-            pass
+            # 3. 데이터 교체 (본격 복원)
+            try:
+                # DB 복원
+                shutil.move(extracted_db, settings.db_file_path)
+                
+                # Storage 복원
+                settings.nas_photo_root.mkdir(parents=True, exist_ok=True)
+                if extracted_storage.exists():
+                    for item in extracted_storage.iterdir():
+                        if item.is_dir():
+                            shutil.copytree(item, settings.nas_photo_root / item.name)
+                        else:
+                            shutil.copy2(item, settings.nas_photo_root / item.name)
+                            
+            except Exception as restore_err:
+                # 치명적: 복원 중 실패! -> 롤백 실행
+                # 새로 쓰던 것들 지우기
+                if settings.db_file_path.exists():
+                    settings.db_file_path.unlink()
+                if settings.nas_photo_root.exists():
+                    shutil.rmtree(settings.nas_photo_root)
+                
+                # 원상 복구
+                if (rollback_dir / "app.db").exists():
+                    shutil.move(rollback_dir / "app.db", settings.db_file_path)
+                if (rollback_dir / "storage").exists():
+                    (rollback_dir / "storage").rename(settings.nas_photo_root)
+                
+                raise HTTPException(status_code=500, detail=f"CRITICAL: Restore failed mid-way, but rollback was successful. Error: {restore_err}")
 
+            # 4. 성공 시 롤백 임시 폴더 삭제
+            shutil.rmtree(rollback_dir, ignore_errors=True)
+            
+            # 다음 번 백업이 반드시 새로 돌도록 상태 파일 삭제
+            state_file = backup_dir / ".backup_state.json"
+            if state_file.exists():
+                try:
+                    state_file.unlink()
+                except Exception:
+                    pass
+    finally:
+        _backup_lock.release()
 
 def delete_backup(filename: str):
     if ".." in filename or "/" in filename or "\\" in filename:

@@ -1,7 +1,10 @@
+import { revealExhibition } from "./exhibition-entry.js?v=20260921d";
+import { setMasonrySpan, flushMasonry, imageDimensions } from "./masonry.js?v=20260921c";
+import { clearReveals } from "./reveal.js?v=20260921c";
 import { showNotice, clearNotice } from "./status.js";
 import { fetchJson } from "./request.js";
 import "./dialogs.js";
-import { COUNTRY_DATA } from "./countries.js?v=20260910";
+import { COUNTRY_DATA } from "./countries.js?v=20260914";
 
 localStorage.removeItem("c2gno.admin.token");
 const slug = document.body.dataset.slug;
@@ -279,7 +282,7 @@ function buildPhotoCard(photo, title) {
   return `
     <div class="photo-item admin-manageable" data-photo="${escapeHtml(photo.webp_url)}" data-meta="${escapeHtml(photo.lens || '')} ${escapeHtml(photo.shutter_speed || '')}">
       ${state.adminIdentity ? `<div class="admin-card-actions photo-actions"><button type="button" class="admin-mini-button danger js-admin-delete-photo" data-photo-id="${photo.id}">${i18n().adminDelete}</button></div>` : ""}
-      <img src="${escapeHtml(photo.thumb_url || photo.webp_url)}" alt="${escapeHtml(title)}" />
+      <img ${imageDimensions(photo)} decoding="async" src="${escapeHtml(photo.thumb_url || photo.webp_url)}" alt="${escapeHtml(title)}" />
     </div>
   `;
 }
@@ -350,7 +353,7 @@ function exhibitionHtml(exhibition) {
     ${coverUrl ? `
     <section class="exhibition-hero">
       <div class="exhibition-hero-bg">
-        <img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(title)}" />
+        <img fetchpriority="high" decoding="async" src="${escapeHtml(coverUrl)}" alt="${escapeHtml(title)}" />
         <div class="exhibition-hero-overlay"></div>
       </div>
       <div class="exhibition-hero-content shell">
@@ -1002,30 +1005,7 @@ const masonryObserver = new ResizeObserver((entries) => {
   }
 });
 
-const revealObserver = new IntersectionObserver((entries, observer) => {
-  entries.forEach((entry) => {
-    if (entry.isIntersecting) {
-      entry.target.classList.add("revealed");
-      observer.unobserve(entry.target);
-    }
-  });
-}, { threshold: 0.05, rootMargin: "0px 0px -20px 0px" });
 
-function setMasonrySpan(card) {
-  const grid = card.closest("#feed-grid");
-  if (!grid) return;
-  const rowHeight = 1;
-  const gapStr = window.getComputedStyle(grid).columnGap;
-  const gap = gapStr === 'normal' ? 0 : (parseInt(gapStr, 10) || 16);
-  
-  card.style.gridRowEnd = 'auto';
-  const h = card.getBoundingClientRect().height;
-  const mbStr = window.getComputedStyle(card).marginBottom;
-  const mb = parseInt(mbStr, 10) || 0;
-  
-  const span = Math.ceil((h + mb + gap) / rowHeight);
-  card.style.gridRowEnd = `span ${span}`;
-}
 
 async function loadExhibition() {
   const root = qs('#visitor-app');
@@ -1056,7 +1036,9 @@ async function loadExhibition() {
     }
   }
   state.exhibition = exhibition;
-  qs("#visitor-app").innerHTML = exhibitionHtml(exhibition);
+  clearReveals(root);
+  root.querySelectorAll("#feed-grid img").forEach(img => masonryObserver.unobserve(img));
+  root.innerHTML = exhibitionHtml(exhibition);
   applyPreferences();
   bindPageActions();
   setupHamburger();
@@ -1066,18 +1048,16 @@ async function loadExhibition() {
   qs("#visitor-app").querySelectorAll("#feed-grid .photo-item").forEach((card) => {
     const img = card.querySelector("img");
     if (!img) return;
-    if (img.complete) {
-      img.classList.add("loaded");
-      setMasonrySpan(card);
-    } else {
+    if (!img.complete) {
       img.addEventListener("load", () => {
-        img.classList.add("loaded");
         setMasonrySpan(card);
       }, { once: true });
     }
+    setMasonrySpan(card);
     masonryObserver.observe(img);
-    revealObserver.observe(card);
   });
+  flushMasonry();
+  await revealExhibition(root);
 }
 
 async function init() {

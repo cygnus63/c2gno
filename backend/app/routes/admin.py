@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..auth import create_access_token, verify_password, decode_access_token, token_hash
 from ..deps import request_token
 from ..models import RevokedToken
-from ..backup_service import create_backup, delete_backup, get_backups_dir, list_backups, restore_backup
+from ..backup_service import create_backup, delete_backup, get_backups_dir, list_backups, restore_backup, get_backup_status
 from ..config import get_settings
 from ..database import get_db
 from ..deps import get_current_admin
@@ -672,10 +672,14 @@ def get_backups(_: Admin = Depends(get_current_admin)):
     return {"items": list_backups()}
 
 
-@router.post("/backups", status_code=status.HTTP_201_CREATED)
-def trigger_backup(_: Admin = Depends(get_current_admin)):
-    filename = create_backup()
-    return {"filename": filename}
+@router.post("/backups", status_code=status.HTTP_202_ACCEPTED)
+def trigger_backup(background_tasks: BackgroundTasks, _: Admin = Depends(get_current_admin)):
+    background_tasks.add_task(create_backup, True)
+    return {"message": "Backup started"}
+
+@router.get("/backups/status")
+def backup_status(_: Admin = Depends(get_current_admin)):
+    return get_backup_status()
 
 
 @router.post("/backups/{filename}/restore", status_code=status.HTTP_200_OK)

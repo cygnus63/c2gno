@@ -3,24 +3,24 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Map — CiGNo's Portfolio</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Map — c2gno</title>
   <meta name="view-transition" content="same-origin" />
-  <meta name="description" content="전 세계 대륙 지도 - c2gno" />
+  <meta name="description" content="발자취 - c2gno" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Map — c2gno" />
-  <meta property="og:description" content="전 세계 대륙 지도" />
+  <meta property="og:description" content="여행의 발자취" />
   <meta property="og:image" content="opengraph.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:image" content="opengraph.jpg" />
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <script>try { !function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }(); } catch(e) {}</script>
+  <script>try { !function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }(); } catch (e) { }</script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css?v=20260910" />
+  <link rel="stylesheet" href="styles.css?v=20260921d" />
   <script defer src="https://cdn.jsdelivr.net/npm/d3@7"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+  <script src="/transitions.js?v=20260921"></script>
 </head>
 
 <body data-page="map">
@@ -50,25 +50,31 @@
     <section class="map-section">
       <div class="map-wrapper" id="map-wrapper">
         <div class="continents-bar">
-          <button class="continent-chip active" data-continent="all" type="button"><span lang="ko">전체</span><span lang="en">All</span></button>
-          <button class="continent-chip" data-continent="asia" type="button"><span lang="ko">아시아</span><span lang="en">Asia</span></button>
-          <button class="continent-chip" data-continent="europe" type="button"><span lang="ko">유럽</span><span lang="en">Europe</span></button>
+          <button class="continent-chip active" data-continent="all" type="button"><span lang="ko">전체</span><span
+              lang="en">All</span></button>
+          <button class="continent-chip" data-continent="asia" type="button"><span lang="ko">아시아</span><span
+              lang="en">Asia</span></button>
+          <button class="continent-chip" data-continent="europe" type="button"><span lang="ko">유럽</span><span
+              lang="en">Europe</span></button>
         </div>
         <!-- Interactive Controls -->
         <div class="map-controls">
           <button class="map-btn" id="map-zoom-in" type="button" title="Zoom In" aria-label="Zoom In">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
           </button>
           <button class="map-btn" id="map-zoom-out" type="button" title="Zoom Out" aria-label="Zoom Out">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              aria-hidden="true">
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
           </button>
           <button class="map-btn" id="map-reset" type="button" title="Reset View" aria-label="Reset View">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              aria-hidden="true">
               <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
               <path d="M3 3v5h5"></path>
             </svg>
@@ -121,7 +127,7 @@
     <button class="toggle" id="lang-toggle" type="button">KO / EN</button>
   </div>
 
-  <script type="module" src="map.js?v=20260910"></script>
+  <script type="module" src="map.js?v=20260921c"></script>
 </body>
 
 </html>
