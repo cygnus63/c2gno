@@ -14,7 +14,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -78,6 +78,8 @@ def _validate_image_uploads(files: list[UploadFile]) -> None:
         if ext not in ALLOWED_IMAGE_EXTENSIONS:
             label = ext or "unknown"
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported file type: {label}")
+        if file.size is not None and file.size > 20 * 1024 * 1024:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File size exceeds 20MB")
 
 
 async def _queue_photo_uploads(
@@ -136,7 +138,7 @@ async def login(
 
     if not admin or not admin.is_active or not verify_password(payload.password, admin.password_hash):
         background_tasks.add_task(send_login_alert, payload.email, False, ip)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+        return JSONResponse(status_code=status.HTTP_401_UNAUTHORIZED, content={"detail": "Invalid credentials"}, background=background_tasks)
 
     admin.last_login_at = datetime.now(UTC).replace(tzinfo=None)
     db.commit()
@@ -147,6 +149,16 @@ async def login(
         key="access_token",
         value=token,
         httponly=True,
+        secure=_cookie_secure(),
+        samesite="lax",
+        max_age=8 * 60 * 60,
+    )
+    # JavaScript cannot inspect the HttpOnly access token. This non-sensitive
+    # companion cookie lets the UI avoid probing /me when no session exists.
+    response.set_cookie(
+        key="access_token_present",
+        value="1",
+        httponly=False,
         secure=_cookie_secure(),
         samesite="lax",
         max_age=8 * 60 * 60,
@@ -173,6 +185,7 @@ async def logout(request: Request, response: Response, db: Session = Depends(get
             ).on_conflict_do_nothing())
             db.commit()
     response.delete_cookie(key="access_token", secure=_cookie_secure(), httponly=True, samesite="lax")
+    response.delete_cookie(key="access_token_present", secure=_cookie_secure(), httponly=False, samesite="lax")
     return {"message": "Logged out successfully"}
 
 
@@ -431,12 +444,11 @@ def delete_exhibition(
 
 
 @router.post("/exhibitions/{exhibition_id}/photos", status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("20/minute")
 async def upload_photo(
     exhibition_id: int,
     background_tasks: BackgroundTasks,
     request: Request,
-    files: list[UploadFile] | None = File(default=None),
-    file: list[UploadFile] | None = File(default=None),
     _: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
@@ -444,13 +456,12 @@ async def upload_photo(
     if not exhibition:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
 
-    upload_list = files if files else (file if file else [])
-    if not upload_list:
-        try:
-            form = await request.form()
-            upload_list = [v for k in form for v in form.getlist(k) if hasattr(v, "filename") and hasattr(v, "read")]
-        except Exception:
-            form = {}
+    try:
+        form = await request.form()
+        upload_list = [v for k in form for v in form.getlist(k) if hasattr(v, "filename") and hasattr(v, "read")]
+    except Exception:
+        form = {}
+        upload_list = []
 
     if not upload_list:
         headers_info = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "content-length")}
@@ -472,22 +483,20 @@ async def upload_photo(
 
 
 @router.post("/photos", status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("20/minute")
 async def upload_photo_standalone(
     background_tasks: BackgroundTasks,
     request: Request,
-    files: list[UploadFile] | None = File(default=None),
-    file: list[UploadFile] | None = File(default=None),
     _: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     """Upload photos without associating them to an exhibition (gallery-only photos)."""
-    upload_list = files if files else (file if file else [])
-    if not upload_list:
-        try:
-            form = await request.form()
-            upload_list = [v for k in form for v in form.getlist(k) if hasattr(v, "filename") and hasattr(v, "read")]
-        except Exception:
-            form = {}
+    try:
+        form = await request.form()
+        upload_list = [v for k in form for v in form.getlist(k) if hasattr(v, "filename") and hasattr(v, "read")]
+    except Exception:
+        form = {}
+        upload_list = []
 
     if not upload_list:
         headers_info = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "content-length")}
@@ -534,24 +543,27 @@ def assign_photo_to_exhibition(
     _: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    """Assign an unassigned photo to an exhibition."""
+    """Assign or move a photo and repair both exhibitions' covers atomically."""
     photo = db.get(Photo, photo_id)
     if not photo:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
     exhibition = db.get(Exhibition, payload.exhibition_id)
     if not exhibition:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
+    previous_exhibition_id = photo.exhibition_id
     photo.exhibition_id = payload.exhibition_id
-    db.commit()
-    db.refresh(photo)
-    # Rebuild cover / clustering for the target exhibition
-    exhibition = (
+    db.flush()
+    affected_ids = {payload.exhibition_id}
+    if previous_exhibition_id is not None:
+        affected_ids.add(previous_exhibition_id)
+    exhibitions = (
         db.query(Exhibition)
         .options(selectinload(Exhibition.photos))
-        .filter(Exhibition.id == payload.exhibition_id)
-        .first()
+        .populate_existing()
+        .filter(Exhibition.id.in_(affected_ids))
+        .all()
     )
-    if exhibition:
+    for exhibition in exhibitions:
         repair_exhibition_cover(exhibition)
 
     db.commit()
@@ -600,7 +612,8 @@ def delete_photo(
 
 
 @router.get("/content/public", response_model=SiteContentRead)
-def get_content_public(db: Session = Depends(get_db)):
+@limiter.limit("60/minute")
+def get_content_public(request: Request, db: Session = Depends(get_db)):
     """Public endpoint — no auth required — for visitor pages to load site copy."""
     rows = db.query(SiteContent).filter(~SiteContent.key.startswith("system.")).order_by(SiteContent.key).all()
     return _content_response(rows)

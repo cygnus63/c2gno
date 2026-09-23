@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -42,26 +43,24 @@ def get_backups_dir() -> Path:
     backup_dir.mkdir(parents=True, exist_ok=True)
     return backup_dir
 
-def get_db_data_version(db_path: Path) -> int:
-    """SQLite PRAGMA data_version을 읽어와서 WAL 모드에서도 정확한 변경 횟수를 감지합니다."""
+def get_db_fingerprint(db_path: Path) -> str:
+    """Hash a consistent SQLite snapshot, including committed WAL changes."""
     if not db_path.exists():
-        return -1
-    try:
-        # uri=True enables read-only if possible, but basic connect is fine
-        with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as conn:
-            cursor = conn.cursor()
-            cursor.execute("PRAGMA data_version;")
-            row = cursor.fetchone()
-            return row[0] if row else -1
-    except Exception:
-        # Fallback to mtime if ro mode fails
-        return int(db_path.stat().st_mtime)
+        return "missing"
+    # data_version is connection-local and cannot be compared across new
+    # connections. A disk snapshot also avoids loading the full DB into RAM.
+    with tempfile.TemporaryDirectory() as directory:
+        snapshot = Path(directory) / "snapshot.db"
+        uri = db_path.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as source:
+            with closing(sqlite3.connect(snapshot)) as destination:
+                source.backup(destination)
+        with snapshot.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
 
 def get_current_state_fingerprint(settings) -> str:
     """시스템의 현재 상태(DB, Storage)에 대한 고유 지문을 생성합니다."""
-    # 1. DB (PRAGMA data_version 활용)
-    data_version = get_db_data_version(settings.db_file_path)
-    db_info = f"db_v{data_version}"
+    db_info = get_db_fingerprint(settings.db_file_path)
 
     # 2. Storage info
     storage_path = settings.nas_photo_root

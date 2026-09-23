@@ -1,4 +1,4 @@
-import { fetchJson } from "/assets/visitor/request.js";
+import { fetchJson, hasAccessTokenCookieMarker } from "/assets/visitor/request.js?v=20260921e";
 import "/assets/visitor/dialogs.js";
 window.localStorage.removeItem("c2gno.admin.token");
 
@@ -80,6 +80,10 @@ document.querySelectorAll(".admin-tab").forEach((tab) => {
 });
 
 async function ensureSession() {
+  if (!hasAccessTokenCookieMarker()) {
+    window.location.replace('/admin/');
+    return;
+  }
   try {
     await api("/api/admin/me");
     loadSettings();

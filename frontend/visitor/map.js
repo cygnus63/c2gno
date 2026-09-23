@@ -1,4 +1,4 @@
-import "./app.js?v=20260921c";
+import "./app.js?v=20260924ui";
 import { COUNTRY_DATA } from "./countries.js?v=20260914";
 import { showNotice } from "./status.js";
 
@@ -226,6 +226,8 @@ class WorldMap {
         }
       }
 
+      this.renderExhibitionLinks(unnormalizedList);
+
       // Normalize exhibitions; for those without coordinates, try async city lookup
       this.exhibitionsData = await Promise.all(
         unnormalizedList.map((exhibition) => this.normalizeExhibition(exhibition))
@@ -233,6 +235,37 @@ class WorldMap {
     } catch (err) {
       console.error("Failed to fetch exhibitions", err);
       showNotice(document.querySelector('.map-wrapper'), getLang() === 'ko' ? "전시 목록을 불러오지 못했습니다." : "Failed to load exhibitions.");
+      const list = document.getElementById('map-exhibition-links');
+      if (list) list.innerHTML = '<li><span lang="ko">전시 목록을 불러오지 못했습니다. 새로고침해주세요.</span><span lang="en">Could not load exhibitions. Please reload.</span></li>';
+    }
+  }
+
+  renderExhibitionLinks(exhibitions) {
+    const list = document.getElementById('map-exhibition-links');
+    if (isTouchDevice()) { list.innerHTML = ''; return; } // Hide exhibition list on mobile
+    const seen = new Set();
+    list.replaceChildren();
+    for (const exhibition of exhibitions) {
+      const key = JSON.stringify([exhibition.slug, exhibition.country_id, exhibition.city_en, exhibition.city_ko]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = exhibitionUrl(exhibition.slug);
+      for (const lang of ['ko', 'en']) {
+        const text = document.createElement('span');
+        text.lang = lang;
+        const country = localizedCountryName(normalizeCountryId(exhibition.country_id), lang, '');
+        const city = exhibition[`city_${lang}`] || exhibition.city_en || exhibition.city_ko;
+        const location = [country, city].filter(Boolean).join(' · ');
+        text.textContent = [location, localizedTitle(exhibition, lang)].filter(Boolean).join(' — ');
+        link.append(text);
+      }
+      item.append(link);
+      list.append(item);
+    }
+    if (!list.children.length) {
+      list.innerHTML = '<li><span lang="ko">공개된 전시가 아직 없습니다.</span><span lang="en">No public exhibitions yet.</span></li>';
     }
   }
 
@@ -293,6 +326,18 @@ class WorldMap {
       .append("path")
       .attr("d", this.pathGen)
       .attr("class", (feature) => this.countryClassName(feature))
+      .attr("tabindex", 0)
+      .attr("role", "button")
+      .attr("aria-label", feature => {
+        const id = countryIdFromFeature(feature);
+        return `${localizedCountryName(id, 'ko', feature.properties?.name)} / ${localizedCountryName(id, 'en', feature.properties?.name)}`;
+      })
+      .on("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      })
       .on("mouseenter", (event, feature) => this.showCountryHover(event, feature))
       .on("mousemove", (event) => this.updateTooltipPos(event))
       .on("mouseleave", () => this.hideTooltip())
@@ -611,8 +656,35 @@ class WorldMap {
 
   setupZoom() {
     this.currentK = 1;
+    
+    const w = this.width;
+    const h = this.height;
+    const minScale = 0.8;
+    const mapY0 = h / 1.5 - (Math.PI * w / 6.5);
+    const mapY1 = h / 1.5 + (Math.PI * w / 6.5);
+
+    let extX0 = -w * 0.15;
+    let extX1 = w * 1.15;
+    let extY0 = mapY0 - h * 0.15;
+    let extY1 = mapY1 + h * 0.15;
+
+    // Ensure extent is large enough for the minimum zoom scale
+    const reqW = w / minScale;
+    const reqH = h / minScale;
+    if (extX1 - extX0 < reqW) {
+      const diff = (reqW - (extX1 - extX0)) / 2;
+      extX0 -= diff;
+      extX1 += diff;
+    }
+    if (extY1 - extY0 < reqH) {
+      const diff = (reqH - (extY1 - extY0)) / 2;
+      extY0 -= diff;
+      extY1 += diff;
+    }
+
     this.zoom = d3.zoom()
-      .scaleExtent([0.8, 100])
+      .scaleExtent([minScale, 100])
+      .translateExtent([[extX0, extY0], [extX1, extY1]])
       .on("zoom", (event) => {
         this.g.attr("transform", event.transform);
 
@@ -664,6 +736,19 @@ class WorldMap {
         this.focusContinent(chip.getAttribute("data-continent"));
       });
     });
+
+    // Scroll "Exhibitions by location" summary to top when opened
+    const detailsEl = document.querySelector(".map-exhibition-list");
+    if (detailsEl) {
+      detailsEl.addEventListener("toggle", () => {
+        if (detailsEl.open) {
+          // Small delay so the browser finishes expanding before we scroll
+          requestAnimationFrame(() => {
+            detailsEl.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+        }
+      });
+    }
   }
 
   bindButton(id, handler) {

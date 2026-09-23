@@ -7,6 +7,18 @@ export class RequestError extends Error {
   }
 }
 
+const ACCESS_TOKEN_PRESENT_COOKIE = 'access_token_present';
+
+export function hasAccessTokenCookieMarker() {
+  return document.cookie
+    .split(';')
+    .some((cookie) => cookie.trim().startsWith(`${ACCESS_TOKEN_PRESENT_COOKIE}=`));
+}
+
+export function clearAccessTokenCookieMarker() {
+  document.cookie = `${ACCESS_TOKEN_PRESENT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
+
 export async function fetchJson(path, options = {}) {
   const { timeout = 30000, auth, ...init } = options;
   const controller = new AbortController();
@@ -15,6 +27,9 @@ export async function fetchJson(path, options = {}) {
   try {
     const response = await fetch(path, { credentials: 'same-origin', ...init, signal: init.signal || controller.signal });
     if (!response.ok) {
+      if (response.status === 401 && !path.endsWith('/auth/login')) {
+        clearAccessTokenCookieMarker();
+      }
       const payload = await response.json().catch(() => ({}));
       const messages = {
         401: path.endsWith('/auth/login')

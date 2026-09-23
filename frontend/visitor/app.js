@@ -1,18 +1,19 @@
 import { setMasonrySpan, flushMasonry, imageDimensions } from "./masonry.js?v=20260921c";
 import { observeReveal, clearReveals } from "./reveal.js?v=20260921c";
 import { showNotice, clearNotice } from "./status.js";
-import { fetchJson } from "./request.js";
+import { fetchJson, hasAccessTokenCookieMarker } from "./request.js?v=20260921e";
 import "./dialogs.js";
 import { COUNTRY_DATA } from "./countries.js?v=20260914";
 
-// cities.js (~9MB) is loaded on-demand only when admin exhibition forms need it
-let _CITIES_DATA = null;
-async function getCitiesData() {
-  if (!_CITIES_DATA) {
-    const mod = await import("./cities.js?v=20260914");
-    _CITIES_DATA = mod.CITIES_DATA;
+// Cache successful country requests; failures can be retried.
+const cityRequests = new Map();
+async function getCitiesData(iso2) {
+  if (!cityRequests.has(iso2)) {
+    const request = fetchJson(`/api/public/cities?country=${encodeURIComponent(iso2)}`)
+      .catch(error => { cityRequests.delete(iso2); throw error; });
+    cityRequests.set(iso2, request);
   }
-  return _CITIES_DATA;
+  return cityRequests.get(iso2);
 }
 
 localStorage.removeItem("c2gno.admin.token");
@@ -1064,6 +1065,10 @@ function uploadFormHtml(preselectedExhibitionId) {
 
 
 async function verifyAdminSession() {
+  if (!hasAccessTokenCookieMarker()) {
+    state.adminIdentity = null;
+    return;
+  }
   try {
     state.adminIdentity = await requestJson("/api/admin/me", { auth: true });
   } catch (error) {
@@ -1625,18 +1630,38 @@ window.addEventListener("pageshow", async (event) => {
 // ── Location Dropdown Logic ───────────────────────────────
 async function populateCitySelectVisitor(citySelect, countryId, selectedCityEn = "") {
   if (!citySelect) return;
+  const requestId = Symbol();
+  citySelect.cityRequestId = requestId;
+  const english = state.lang === 'en';
+  const placeholder = text => citySelect.replaceChildren(new Option(text, ''));
+  citySelect.disabled = true;
   if (!countryId || !COUNTRY_DATA[countryId]) {
-    citySelect.innerHTML = `<option value="">국가를 먼저 선택하세요</option>`;
+    placeholder(english ? 'Select country first' : '국가를 먼저 선택하세요');
     return;
   }
-  const CITIES_DATA = await getCitiesData();
-  const iso2 = COUNTRY_DATA[countryId].iso2.toUpperCase();
-  const cities = CITIES_DATA[iso2] || [];
-  citySelect.innerHTML = `<option value="">-- 도시 선택 --</option>` + 
-    cities.map(c => {
-      const selected = c.name === selectedCityEn ? "selected" : "";
-      return `<option value="${c.name}" data-lat="${c.lat}" data-lng="${c.lng}" ${selected}>${c.name}</option>`;
-    }).join("");
+  placeholder(english ? 'Loading cities…' : '도시를 불러오는 중…');
+  try {
+    const cities = await getCitiesData(COUNTRY_DATA[countryId].iso2.toUpperCase());
+    if (citySelect.cityRequestId !== requestId) return;
+    placeholder(english ? 'Select city' : '도시 선택');
+    for (const city of cities) {
+      const option = new Option(city.name, city.name, false, city.name === selectedCityEn);
+      option.dataset.lat = city.lat ?? '';
+      option.dataset.lng = city.lng ?? '';
+      citySelect.append(option);
+    }
+    if (selectedCityEn && !cities.some(city => city.name === selectedCityEn)) {
+      citySelect.append(new Option(selectedCityEn, selectedCityEn, true, true));
+    }
+    citySelect.disabled = false;
+  } catch {
+    if (citySelect.cityRequestId !== requestId) return;
+    placeholder(english ? 'Could not load cities. Select country again.' : '도시 로딩 실패. 국가를 다시 선택해주세요.');
+    if (selectedCityEn) {
+      citySelect.append(new Option(selectedCityEn, selectedCityEn, true, true));
+      citySelect.disabled = false;
+    }
+  }
 }
 
 function createVisitorLocationRowElement(loc = {}) {
@@ -1707,9 +1732,10 @@ function createVisitorLocationRowElement(loc = {}) {
   }
 
   countrySelect.addEventListener("change", async () => {
-    await populateCitySelectVisitor(citySelect, countrySelect.value);
     latInput.value = "";
     lngInput.value = "";
+    row.querySelector(".vloc-city-ko").value = "";
+    await populateCitySelectVisitor(citySelect, countrySelect.value);
   });
 
   citySelect.addEventListener("change", () => {

@@ -29,6 +29,23 @@ def test_login_success(client):
     )
     assert response.status_code == 200
     assert "access_token" in response.json()
+    cookies = response.headers.get_list("set-cookie")
+    access_token_cookie = next(cookie for cookie in cookies if cookie.startswith("access_token="))
+    marker_cookie = next(cookie for cookie in cookies if cookie.startswith("access_token_present="))
+    assert "httponly" in access_token_cookie.lower()
+    assert "httponly" not in marker_cookie.lower()
+    assert client.cookies.get("access_token_present") == "1"
+
+
+def test_logout_clears_session_cookies(client):
+    client.post(
+        "/api/admin/auth/login",
+        json={"email": "admin@test.com", "password": "password123"},
+    )
+    response = client.post("/api/admin/auth/logout")
+    assert response.status_code == 200
+    assert client.cookies.get("access_token") is None
+    assert client.cookies.get("access_token_present") is None
 
 
 def test_hidden_exhibition_not_in_public_detail(client):

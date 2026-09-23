@@ -21,9 +21,9 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css?v=20260921d" />
+  <link rel="stylesheet" href="styles.css?v=20260924nav" />
 
-  <script src="/transitions.js?v=20260921"></script>
+  <script src="/transitions.js?v=20260924safari"></script>
 </head>
 
 <body data-page="exhibition-index">
@@ -102,7 +102,27 @@
     </button>
   </div>
 
-  <script type="module" src="app.js?v=20260921c"></script>
+  <button class="back-to-top-btn" id="back-to-top" type="button" aria-label="맨 위로" title="맨 위로">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  </button>
+
+  <script>
+    (function () {
+      var btn = document.getElementById('back-to-top');
+      if (!btn) return;
+      function update() {
+        btn.classList.toggle('back-to-top-visible', window.scrollY > 300);
+      }
+      window.addEventListener('scroll', update, { passive: true });
+      btn.addEventListener('click', function () {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    })();
+  </script>
+
+  <script type="module" src="app.js?v=20260924ui"></script>
 </body>
 
 </html>

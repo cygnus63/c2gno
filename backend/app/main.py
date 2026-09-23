@@ -9,7 +9,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 
 from starlette.background import BackgroundTask
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -19,6 +18,7 @@ from slowapi.errors import RateLimitExceeded
 from .config import get_settings
 from .database import db_context, init_db
 from .limiter import get_client_ip, limiter
+from .monitoring import LogBudget
 from .models import VisitorLog
 from .routes.admin import router as admin_router
 from .routes.public import render_exhibition_html, router as public_router
@@ -31,6 +31,10 @@ settings = get_settings()
 origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
 
 visitor_alert_cache: dict[str, float] = {}
+attack_alert_cache: dict[str, float] = {}
+notification_tasks: set[asyncio.Task] = set()
+MAX_NOTIFICATION_TASKS = 5
+visitor_log_budget = LogBudget()
 
 @asynccontextmanager
 async def lifespan(current_app: FastAPI):
@@ -52,6 +56,10 @@ async def lifespan(current_app: FastAPI):
         yield
     finally:
         current_app.state.scheduler.shutdown()
+        pending = list(notification_tasks)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
@@ -96,47 +104,68 @@ def append_background_task(response, task: BackgroundTask) -> None:
 
 
 def fire_and_forget(coro):
+    # No unbounded semaphore waiters: discard excess notifications immediately.
+    if len(notification_tasks) >= MAX_NOTIFICATION_TASKS:
+        coro.close()
+        return
+
     async def wrapped():
         try:
             await coro
-        except Exception as e:
-            logging.error(f"Background task failed: {e}")
-    asyncio.create_task(wrapped())
+        except Exception as exc:
+            logging.error("Background task failed: %s", exc)
+
+    task = asyncio.create_task(wrapped())
+    notification_tasks.add(task)
+    task.add_done_callback(notification_tasks.discard)
 
 
 @app.middleware("http")
 async def traffic_monitoring_middleware(request: Request, call_next):
     ip = get_client_ip(request)
-    path = request.url.path
-    user_agent = request.headers.get("user-agent", "")
-    
+    path = request.url.path[:255]
+    user_agent = request.headers.get("user-agent", "")[:255]
+
     # Exclude static assets from logging to prevent DB bloat
-    if path.startswith("/assets") or path.startswith("/media") or path.startswith("/favicon"):
+    if request.url.path in ("/health", "/health/") or path.startswith(("/assets", "/media", "/favicon")):
         return await call_next(request)
 
     is_bot = bool(BOT_REGEX.search(user_agent))
-    
+    now = time.time()
+
     # Check for attack patterns
     if ATTACK_PATH_REGEX.search(path):
-        fire_and_forget(send_attack_alert(ip, path, "Suspicious path access attempt"))
+        last_attack = attack_alert_cache.get(ip, 0)
+        if now - last_attack > 300:
+            attack_alert_cache[ip] = now
+            fire_and_forget(send_attack_alert(ip, path, "Suspicious path access attempt"))
 
-    now = time.time()
+            if len(attack_alert_cache) > 1000:
+                for cached_ip, timestamp in list(attack_alert_cache.items()):
+                    if now - timestamp > 300:
+                        attack_alert_cache.pop(cached_ip, None)
+                if len(attack_alert_cache) > 1000:
+                    attack_alert_cache.clear()
+
     last_alert = visitor_alert_cache.get(ip, 0)
     if now - last_alert > 300:
         visitor_alert_cache[ip] = now
         fire_and_forget(send_visitor_alert(ip, path, user_agent, is_bot))
-        
+
         if len(visitor_alert_cache) > 1000:
             for cached_ip, timestamp in list(visitor_alert_cache.items()):
                 if now - timestamp > 300:
                     visitor_alert_cache.pop(cached_ip, None)
-            
+
             # Prevent infinite growth if too many requests within 300s
             if len(visitor_alert_cache) > 1000:
                 visitor_alert_cache.clear()
-        
-    task = BackgroundTask(log_visitor, ip, path, user_agent, is_bot)
+
     response = await call_next(request)
+    if response.status_code == 429 or not visitor_log_budget.admit(ip):
+        return response
+
+    task = BackgroundTask(log_visitor, ip, path, user_agent, is_bot)
     append_background_task(response, task)
     return response
 
@@ -164,4 +193,54 @@ media_root = settings.nas_photo_root
 media_root.mkdir(parents=True, exist_ok=True)
 derived_root = media_root / "derived"
 derived_root.mkdir(parents=True, exist_ok=True)
-app.mount("/media/derived", StaticFiles(directory=derived_root), name="media")
+
+from sqlalchemy.orm import Session
+from .database import get_db
+from .models import Photo, ExhibitionStatus, Admin, RevokedToken
+from .deps import request_token
+from .auth import decode_access_token, token_hash
+from fastapi import Depends, HTTPException
+from fastapi.responses import FileResponse
+
+def _is_admin(request: Request, db: Session) -> bool:
+    token = request_token(request)
+    if not token:
+        return False
+    try:
+        payload = decode_access_token(token)
+        if db.get(RevokedToken, token_hash(token)):
+            return False
+        admin = db.query(Admin).filter(Admin.email == payload.get("sub")).first()
+        return admin is not None and admin.is_active
+    except Exception:
+        return False
+
+@app.get("/media/derived/{folder}/{filename}")
+def serve_derived_media(
+    folder: str,
+    filename: str,
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    if folder not in ("webp", "thumbs"):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    path_val = f"derived/{folder}/{filename}"
+
+    photo = db.query(Photo).filter(
+        (Photo.webp_path == path_val) | (Photo.thumb_path == path_val)
+    ).first()
+
+    if photo and photo.exhibition:
+        if photo.exhibition.status == ExhibitionStatus.HIDDEN:
+            if not _is_admin(request, db):
+                raise HTTPException(status_code=404, detail="Not found")
+
+    file_path = media_root / path_val
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+
+    return FileResponse(
+        file_path,
+        headers={"Cache-Control": "private, no-cache, max-age=0"}
+    )

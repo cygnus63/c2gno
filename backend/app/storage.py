@@ -1,23 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from io import BytesIO
+import json
+import subprocess
+import sys
+import tempfile
+import threading
 from pathlib import Path
 from uuid import uuid4
 
-from PIL import Image, ImageOps
-
 from .config import get_settings
 
-# Watermark logo path — bundled alongside this module
-_LOGO_PATH = Path(__file__).parent / "logo_white.png"
-
-# Watermark settings
-# Portrait: 15.4% of width, Landscape: 9.8% of width
-_WATERMARK_WIDTH_RATIO_PORTRAIT  = 0.154
-_WATERMARK_WIDTH_RATIO_LANDSCAPE = 0.098
-_WATERMARK_OPACITY = 0.30           # 30% opacity
-_WATERMARK_MARGIN_RATIO = 0.07      # margin from bottom = 7% of image short side (higher position)
+IMAGE_TIMEOUT_SECONDS = 15
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+_IMAGE_WORKER = Path(__file__).with_name("image_worker.py")
+_image_slots = threading.BoundedSemaphore(2)
 
 
 @dataclass
@@ -41,87 +38,61 @@ def build_storage_key(original_filename: str) -> str:
     return f"{uuid4().hex}{suffix}"
 
 
-def _apply_watermark(image: Image.Image) -> Image.Image:
-    """Stamp a semi-transparent logo onto the bottom-centre of *image*.
-
-    - Portrait images: logo width = 15.4% of image width
-    - Landscape images: logo width = 9.8% of image width
-    - Opacity: 30%
-    - Position: bottom-centre, margin = 7% of short side (higher than before)
-    """
-    if not _LOGO_PATH.exists():
-        return image  # gracefully skip if logo file is missing
-
-    img = image.convert("RGBA")
-    w, h = img.size
-
-    # --- choose ratio based on orientation ---
-    is_landscape = w >= h
-    ratio_to_use = _WATERMARK_WIDTH_RATIO_LANDSCAPE if is_landscape else _WATERMARK_WIDTH_RATIO_PORTRAIT
-    logo_target_w = max(60, int(w * ratio_to_use))
-
-    # --- load & resize logo ---
-    logo = Image.open(_LOGO_PATH).convert("RGBA")
-    scale = logo_target_w / logo.width
-    logo_target_h = int(logo.height * scale)
-    logo = logo.resize((logo_target_w, logo_target_h), Image.LANCZOS)
-
-    # --- adjust opacity ---
-    _, _, _, a = logo.split()
-    a = a.point(lambda x: int(x * _WATERMARK_OPACITY))
-    logo.putalpha(a)
-
-    # --- position: bottom-centre, higher margin ---
-    margin = max(16, int(min(w, h) * _WATERMARK_MARGIN_RATIO))
-    x = (w - logo_target_w) // 2
-    y = h - logo_target_h - margin
-
-    # composite onto a copy
-    canvas = img.copy()
-    canvas.paste(logo, (x, y), logo)
-
-    return canvas.convert("RGB")
-
-
 def save_assets(storage_key: str, content: bytes) -> StoredAssets:
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise ValueError("File size exceeds 20MB")
+    if Path(storage_key).name != storage_key or storage_key in ("", ".", ".."):
+        raise ValueError("Invalid storage key")
+    if not _image_slots.acquire(blocking=False):
+        raise RuntimeError("Image processing capacity reached; retry upload")
+    try:
+        return _save_assets(storage_key, content)
+    finally:
+        _image_slots.release()
+
+
+def _save_assets(storage_key: str, content: bytes) -> StoredAssets:
     ensure_storage_layout()
     root = get_settings().nas_photo_root
-
-    # Save original untouched
     original_path = root / "originals" / storage_key
-    original_path.write_bytes(content)
-
-    # Open and orient image
-    image = Image.open(BytesIO(content))
-    image = ImageOps.exif_transpose(image)
-    image = image.convert("RGB")
-    width, height = image.size
-
-    webp_name = f"{Path(storage_key).stem}.webp"
-    thumb_name = f"{Path(storage_key).stem}_thumb.webp"
-    webp_path = root / "derived" / "webp" / webp_name
-    thumb_path = root / "derived" / "thumbs" / thumb_name
-
-    # Resize for webp (lightbox) — limit to 2048px for performance/protection
-    webp_img = image.copy()
-    webp_img.thumbnail((2048, 2048), Image.LANCZOS)
-
-    # Apply watermark to the public webp version (lightbox)
-    watermarked = _apply_watermark(webp_img)
-    watermarked.save(webp_path, format="WEBP", quality=80, method=6)
-
-    # Thumbnail: NO watermark — clean version for gallery grid
-    thumb = image.copy()
-    thumb.thumbnail((640, 640))
-    thumb.save(thumb_path, format="WEBP", quality=82, method=6)
-
+    webp_path = root / "derived/webp" / f"{Path(storage_key).stem}.webp"
+    thumb_path = root / "derived/thumbs" / f"{Path(storage_key).stem}_thumb.webp"
+    # Keep incomplete files private; publish only after the worker succeeds.
+    staging = root / ".processing"
+    staging.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=staging) as directory:
+        temporary = Path(directory)
+        source = temporary / "upload"
+        source.write_bytes(content)
+        try:
+            subprocess.run(
+                [sys.executable, str(_IMAGE_WORKER), str(source), str(temporary)],
+                check=True, timeout=IMAGE_TIMEOUT_SECONDS,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except subprocess.TimeoutExpired as exc:
+            # run() kills and waits for the child before raising; no orphan worker.
+            raise RuntimeError("Image processing timed out") from exc
+        except subprocess.CalledProcessError as exc:
+            raise ValueError("Invalid image or image processing failed") from exc
+        width, height = json.loads((temporary / "dimensions.json").read_text())
+        published = []
+        try:
+            for src, dst in ((source, original_path),
+                             (temporary / "image.webp", webp_path),
+                             (temporary / "thumb.webp", thumb_path)):
+                src.replace(dst)
+                published.append(dst)
+        except OSError:
+            for path in published:
+                path.unlink(missing_ok=True)
+            raise
     return StoredAssets(
         storage_key=storage_key,
         original_path=str(original_path.relative_to(root)),
         webp_path=str(webp_path.relative_to(root)),
         thumb_path=str(thumb_path.relative_to(root)),
-        width=width,
-        height=height,
+        width=width, height=height,
     )
 
 

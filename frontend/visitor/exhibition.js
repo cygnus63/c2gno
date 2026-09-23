@@ -2,7 +2,7 @@ import { revealExhibition } from "./exhibition-entry.js?v=20260921d";
 import { setMasonrySpan, flushMasonry, imageDimensions } from "./masonry.js?v=20260921c";
 import { clearReveals } from "./reveal.js?v=20260921c";
 import { showNotice, clearNotice } from "./status.js";
-import { fetchJson } from "./request.js";
+import { fetchJson, hasAccessTokenCookieMarker } from "./request.js?v=20260921e";
 import "./dialogs.js";
 import { COUNTRY_DATA } from "./countries.js?v=20260914";
 
@@ -242,6 +242,10 @@ async function submitOnce(form, action) {
 }
 
 async function verifyAdminSession() {
+  if (!hasAccessTokenCookieMarker()) {
+    state.adminIdentity = null;
+    return;
+  }
   try {
     state.adminIdentity = await requestJson("/api/admin/me", { auth: true });
   } catch (error) {

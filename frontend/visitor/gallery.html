@@ -21,9 +21,9 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css?v=20260921d" />
+  <link rel="stylesheet" href="styles.css?v=20260924nav" />
 
-  <script src="/transitions.js?v=20260921"></script>
+  <script src="/transitions.js?v=20260924safari"></script>
 </head>
 
 <body data-page="gallery">
@@ -50,11 +50,6 @@
       <p class="eyebrow">Gallery</p>
       <h1 id="ended-title">Gallery</h1>
     </div>
-    <section class="section-heading">
-      <div>
-        <p class="eyebrow">Photos</p>
-      </div>
-    </section>
     <div id="feed-grid" class="masonry"></div>
     <p id="feed-sentinel" class="sentinel"></p>
   </main>
@@ -86,37 +81,27 @@
   </div>
 
 
-  <div class="bottom-controls" aria-label="Display controls">
-    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle theme" title="Toggle theme">
-      <span class="theme-toggle-track">
-        <span class="theme-toggle-thumb">
-          <span class="theme-icon theme-icon-sun">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-              <circle cx="12" cy="12" r="4" />
-              <line x1="12" y1="2" x2="12" y2="5" />
-              <line x1="12" y1="19" x2="12" y2="22" />
-              <line x1="2" y1="12" x2="5" y2="12" />
-              <line x1="19" y1="12" x2="22" y2="12" />
-              <line x1="4.22" y1="4.22" x2="6.34" y2="6.34" />
-              <line x1="17.66" y1="17.66" x2="19.78" y2="19.78" />
-              <line x1="19.78" y1="4.22" x2="17.66" y2="6.34" />
-              <line x1="6.34" y1="17.66" x2="4.22" y2="19.78" />
-            </svg>
-          </span>
-          <span class="theme-icon theme-icon-moon">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
-          </span>
-        </span>
-      </span>
-    </button>
-    <button class="toggle" id="lang-toggle" type="button" aria-label="Switch language">
-      <span class="lang-ko-label">KO</span> / <span class="lang-en-label">EN</span>
-    </button>
-  </div>
+  <button class="back-to-top-btn" id="back-to-top" type="button" aria-label="맨 위로" title="맨 위로">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  </button>
 
-  <script type="module" src="app.js?v=20260921c"></script>
+  <script>
+    (function () {
+      var btn = document.getElementById('back-to-top');
+      if (!btn) return;
+      function update() {
+        btn.classList.toggle('back-to-top-visible', window.scrollY > 300);
+      }
+      window.addEventListener('scroll', update, { passive: true });
+      btn.addEventListener('click', function () {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    })();
+  </script>
+
+  <script type="module" src="app.js?v=20260924ui"></script>
 </body>
 
 </html>

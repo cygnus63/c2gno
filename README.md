@@ -47,3 +47,23 @@ Keep the backend port private; do not enable Uvicorn's automatic proxy handling.
 Automated scripts are available to backup the SQLite database, uploaded media (`storage/`), and configuration (`.env`).
 - **Backup**: Run `./infra/scripts/backup.sh` from the project root. This creates a `.tar.gz` archive in the `./backups` directory. You can set this up as a cron job for daily backups.
 - **Restore**: Run `./infra/scripts/restore.sh ./backups/c2gno_backup_YYYYMMDD_HHMMSS.tar.gz` from the project root. This will overwrite your current database and storage with the backup contents.
+
+## Security resource limits
+
+Visitor logs are sampled per application worker: at most one entry per IP every
+5 seconds and 120 entries across all IPs in any 60-second window. Health checks
+and rate-limited responses are excluded. Logs expire after 30 days; weekly
+reports describe the sampled records, not total traffic. Monitoring notifications
+allow at most five pending/running tasks and drop excess notifications.
+
+Image uploads accept JPEG/PNG up to 20 MiB and 50 million pixels. Decoding and
+WebP conversion run in a separate process with a 15-second timeout; timed-out
+workers are killed and temporary files removed. Each application worker permits
+two concurrent image processes; excess jobs fail and can be re-uploaded. These
+limits multiply if multiple application workers are configured.
+
+After updating dependencies, install `backend/requirements.txt` in the local
+virtual environment, or rebuild and restart the production containers. Apply the
+Nginx configuration too so derived media is served through access checks. Existing
+public browser/CDN copies from the old 30-day cache policy cannot be recalled by
+this change; invalidate any managed CDN cache separately.

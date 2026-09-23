@@ -40,8 +40,8 @@ def ended_feed(
             c_exh_order_str, c_photo_sort_str, c_photo_id_str = cursor.split("_")
             c_exh_order = int(c_exh_order_str)
             c_photo_id = int(c_photo_id_str)
-            if c_exh_order < 0 or c_photo_id < 0:
-                raise ValueError("Cursor components must be non-negative")
+            if c_photo_id < 0:
+                raise ValueError("Photo ID must be non-negative")
             
             if c_photo_sort_str == "none":
                 query = query.filter(
@@ -228,7 +228,7 @@ def render_exhibition_html(slug: str, request: Request) -> HTMLResponse:
   </head>
   <body data-page="exhibition" data-slug="{html_slug}" data-ga4="{settings.ga4_measurement_id}">
     <div id="visitor-app"></div>
-    <script type="module" src="/exhibition.js?v=20260921d"></script>
+    <script type="module" src="/exhibition.js?v=20260921e"></script>
   </body>
 </html>"""
     return HTMLResponse(

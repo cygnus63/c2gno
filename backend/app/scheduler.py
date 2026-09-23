@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .database import db_context
 from .models import SiteContent, VisitorLog
-from .telegram import send_telegram_message
+from .telegram import alert_text, send_telegram_message
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +75,15 @@ def configure_scheduler(scheduler, config: SchedulerConfig) -> None:
     elif scheduler.get_job("auto_backup"):
         scheduler.remove_job("auto_backup")
 
+    scheduler.add_job(
+        clean_old_visitor_logs,
+        "cron",
+        hour=4,
+        minute=0,
+        id="clean_visitor_logs",
+        replace_existing=True,
+    )
+
 
 async def send_weekly_report() -> None:
     logger.info("Generating weekly traffic report...")
@@ -113,7 +122,7 @@ async def send_weekly_report() -> None:
     report_message = (
         f"📊 <b>Weekly Traffic Report</b>\n"
         f"<i>{one_week_ago.strftime('%Y-%m-%d')} to {now.strftime('%Y-%m-%d')}</i>\n\n"
-        f"<b>Total Visits:</b> {total_visits}\n"
+        f"<b>Recorded Visits (sampled):</b> {total_visits}\n"
         f"<b>Unique Visitors (IPs):</b> {unique_ips}\n"
         f"<b>Human Visits:</b> {human_visits}\n"
         f"<b>Bot Visits:</b> {bot_visits}\n"
@@ -129,7 +138,20 @@ async def auto_backup_job() -> None:
         import asyncio
         filename = await asyncio.to_thread(create_backup)
         logger.info(f"Automatic backup created: {filename}")
-        await send_telegram_message(f"✅ <b>Auto Backup Successful</b>\n\nBackup file <code>{filename}</code> has been created successfully.")
+        await send_telegram_message(f"✅ <b>Auto Backup Successful</b>\n\nBackup file <code>{alert_text(filename)}</code> has been created successfully.")
     except Exception as e:
         logger.error(f"Error creating automatic backup: {e}")
-        await send_telegram_message(f"❌ <b>Auto Backup Failed</b>\n\nAn error occurred during automatic backup:\n<code>{e}</code>")
+        await send_telegram_message(f"❌ <b>Auto Backup Failed</b>\n\nAn error occurred during automatic backup:\n<code>{alert_text(str(e))}</code>")
+
+async def clean_old_visitor_logs() -> None:
+    logger.info("Cleaning up old visitor logs...")
+    try:
+        now = datetime.now(UTC).replace(tzinfo=None)
+        cutoff = now - timedelta(days=30)
+        with db_context() as db:
+            from sqlalchemy import delete
+            stmt = delete(VisitorLog).where(VisitorLog.created_at < cutoff)
+            db.execute(stmt)
+            db.commit()
+    except Exception as e:
+        logger.error(f"Error cleaning old logs: {e}")

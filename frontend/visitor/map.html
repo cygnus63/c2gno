@@ -17,10 +17,10 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <script>try { !function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }(); } catch (e) { }</script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css?v=20260921d" />
+  <link rel="stylesheet" href="styles.css?v=20260924nav" />
   <script defer src="https://cdn.jsdelivr.net/npm/d3@7"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
-  <script src="/transitions.js?v=20260921"></script>
+  <script src="/transitions.js?v=20260924safari"></script>
 </head>
 
 <body data-page="map">
@@ -38,7 +38,7 @@
     <nav class="site-nav" id="site-nav">
       <a href="./gallery.html">Gallery</a>
       <a href="./exhibition.html">Exhibition</a>
-      <a href="./map.html" class="current">Map</a>
+      <a href="./map.html" class="current" aria-current="page">Map</a>
       <a href="./about.html">About</a>
     </nav>
   </header>
@@ -82,7 +82,7 @@
         </div>
 
         <!-- Vector Map Container -->
-        <div class="map-viewport" id="map-viewport" role="img" aria-label="Interactive world map">
+        <div class="map-viewport" id="map-viewport" role="group" aria-label="Interactive world map">
           <div class="map-stage" id="map-stage">
             <!-- SVG Map will be dynamically rendered by map.js -->
           </div>
@@ -92,6 +92,10 @@
         <div class="map-tooltip" id="map-tooltip" aria-hidden="true"></div>
       </div>
     </section>
+    <details class="map-exhibition-list">
+      <summary><span lang="ko">장소별 전시 목록</span><span lang="en">Exhibitions by location</span></summary>
+      <ul id="map-exhibition-links" aria-live="polite"></ul>
+    </details>
   </main>
 
   <footer class="site-footer">
@@ -127,7 +131,7 @@
     <button class="toggle" id="lang-toggle" type="button">KO / EN</button>
   </div>
 
-  <script type="module" src="map.js?v=20260921c"></script>
+  <script type="module" src="map.js?v=20260924scroll"></script>
 </body>
 
 </html>

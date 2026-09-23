@@ -1,4 +1,4 @@
-import { fetchJson } from "/assets/visitor/request.js";
+import { fetchJson, hasAccessTokenCookieMarker } from "/assets/visitor/request.js?v=20260921e";
 import "/assets/visitor/dialogs.js";
 import { COUNTRY_DATA } from "./countries.js?v=20260910";
 
@@ -123,6 +123,13 @@ async function login(email, password) {
 
 async function ensureSession() {
   const isDashboardPage = window.location.pathname.endsWith("/dashboard.html");
+  if (!hasAccessTokenCookieMarker()) {
+    if (isDashboardPage) { window.location.replace('/admin/'); return; }
+    authPanel?.classList.remove("hidden");
+    dashboardPanel?.classList.add("hidden");
+    if (authStatus) authStatus.textContent = "";
+    return;
+  }
   try {
     await api("/api/admin/me");
     if (!isDashboardPage) { window.location.href = "/admin/dashboard.html"; return; }
