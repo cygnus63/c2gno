@@ -8,7 +8,7 @@ import json
 import io
 from PIL import Image
 
-BASE = "http://localhost:8000"
+BASE = "http://localhost:8920"
 RESULTS = []
 
 def log(name, passed, detail=""):

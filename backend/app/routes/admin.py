@@ -7,7 +7,6 @@ from fastapi import (
     APIRouter,
     BackgroundTasks,
     Depends,
-    File,
     HTTPException,
     Request,
     Response,
@@ -21,14 +20,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..auth import create_access_token, verify_password, decode_access_token, token_hash
-from ..deps import request_token
-from ..models import RevokedToken
 from ..backup_service import create_backup, delete_backup, get_backups_dir, list_backups, restore_backup, get_backup_status
 from ..config import get_settings
-from ..database import get_db
-from ..deps import get_current_admin
+from ..database import db_context, get_db
+from ..deps import get_current_admin, request_token
 from ..limiter import get_client_ip, limiter
-from ..models import Admin, Exhibition, ExhibitionLocation, ExhibitionStatus, Photo, ProcessingStatus, SiteContent
+from ..models import Admin, Exhibition, ExhibitionLocation, ExhibitionStatus, Photo, ProcessingStatus, RevokedToken, SiteContent
 from ..schemas import (
     AdminIdentity,
     ExhibitionCreate,
@@ -222,7 +219,7 @@ async def create_exhibition(
         data["sort_order"] = max_order + 1
 
     loc_objs = []
-    if locations_data and len(locations_data) > 0:
+    if locations_data:
         for idx, loc in enumerate(locations_data):
             if loc.get("city_en") and not loc.get("city_ko"):
                 ko_name = await get_korean_city_name(loc["city_en"])
@@ -291,16 +288,21 @@ def reorder_exhibitions(
     if len(exhibition_map) != len(payload.exhibition_ids):
         raise HTTPException(status_code=404, detail="Exhibition not found")
 
-    current_orders = sorted([ex.sort_order for ex in exhibitions if ex.sort_order is not None], reverse=True)
-    while len(current_orders) < len(exhibitions):
-        current_orders.append(0)
+    if not payload.exhibition_ids:
+        return []
 
-    for idx, ex_id in enumerate(payload.exhibition_ids):
-        if ex_id in exhibition_map:
-            exhibition_map[ex_id].sort_order = current_orders[idx]
+    # Replace the selected slots while preserving all unselected exhibitions.
+    all_exhibitions = db.query(Exhibition).order_by(
+        Exhibition.sort_order.desc(), Exhibition.created_at.desc(), Exhibition.id.desc()
+    ).all()
+    requested = iter(payload.exhibition_ids)
+    ordered = [exhibition_map[next(requested)] if ex.id in exhibition_map else ex
+               for ex in all_exhibitions]
+    for index, exhibition in enumerate(ordered):
+        exhibition.sort_order = len(ordered) - index
 
     db.commit()
-    return [serialize_exhibition(exhibition_map[ex_id]) for ex_id in payload.exhibition_ids if ex_id in exhibition_map]
+    return [serialize_exhibition(exhibition_map[ex_id]) for ex_id in payload.exhibition_ids]
 
 @router.patch("/exhibitions/{exhibition_id}", response_model=ExhibitionRead)
 async def update_exhibition(
@@ -698,9 +700,17 @@ def backup_status(_: Admin = Depends(get_current_admin)):
 @router.post("/backups/{filename}/restore", status_code=status.HTTP_200_OK)
 def trigger_restore(
     filename: str,
+    request: Request,
     _: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
 ):
+    # Authentication is complete. Release this request's shared lease before
+    # acquiring the exclusive restore lease; any other active session rejects it.
+    db.close()
     restore_backup(filename)
+    if hasattr(request.app.state, "scheduler"):
+        with db_context() as restored_db:
+            configure_scheduler(request.app.state.scheduler, load_scheduler_config(restored_db))
     return {"message": "Restore successful"}
 
 

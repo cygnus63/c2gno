@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import get_settings
+from .maintenance import data_lease
 
 
 class Base(DeclarativeBase):
@@ -18,7 +19,27 @@ engine = create_engine(
     connect_args={"check_same_thread": False},
     future=True,
 )
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+class GuardedSession(Session):
+    def __init__(self, *args, **kwargs):
+        self._lease = data_lease()
+        self._lease.__enter__()
+        try:
+            super().__init__(*args, close_resets_only=False, **kwargs)
+        except BaseException:
+            self._lease.__exit__(None, None, None)
+            self._lease = None
+            raise
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            if self._lease is not None:
+                self._lease.__exit__(None, None, None)
+                self._lease = None
+
+
+SessionLocal = sessionmaker(bind=engine, class_=GuardedSession, autoflush=False, autocommit=False, future=True)
 
 
 def get_db():
@@ -42,6 +63,7 @@ def db_context():
         db.close()
 
 
+@data_lease()
 def init_db() -> None:
     from . import models  # noqa: F401
 

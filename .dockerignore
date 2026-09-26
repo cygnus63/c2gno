@@ -1,0 +1,9 @@
+# Only application source and its dependency manifest enter the build context.
+**
+!backend/
+!backend/Dockerfile
+!backend/requirements.txt
+!backend/app/
+!backend/app/**
+**/__pycache__/
+**/*.pyc

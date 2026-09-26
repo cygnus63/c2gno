@@ -1,8 +1,9 @@
-import { fetchJson, hasAccessTokenCookieMarker } from "/assets/visitor/request.js?v=20260921e";
+import { localStore, sessionStore } from "/assets/visitor/storage.js?v=20260927";
+import { fetchJson, hasAccessTokenCookieMarker } from "/assets/visitor/request.js?v=20260927";
 import "/assets/visitor/dialogs.js";
 import { COUNTRY_DATA } from "./countries.js?v=20260910";
 
-// cities.js (~9MB) is loaded lazily only when city dropdown is first opened
+// Fetch city options per country when a dropdown needs them.
 const _citiesCache = {};
 async function getCitiesData(iso2) {
   if (!_citiesCache[iso2]) {
@@ -37,7 +38,7 @@ const createModalClose = document.querySelector("#create-modal-close");
 
 // Authentication is carried by the server-managed HttpOnly cookie.
 // Purge credentials left by older releases.
-window.localStorage.removeItem("c2gno.admin.token");
+localStore.removeItem("c2gno.admin.token");
 
 // ── API ───────────────────────────────────────────────────
 async function api(path, options = {}) {
@@ -315,7 +316,7 @@ function renderExhibitions(exhibitions) {
                     <strong>클릭하거나 드래그하여 업로드</strong>
                     <span>JPG, PNG, WEBP 지원</span>
                   </div>
-                  <input type="file" class="upload-input" data-id="${ex.id}" accept="image/*" multiple hidden />
+                  <input type="file" class="upload-input" data-id="${ex.id}" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple hidden />
                 </label>
               </div>
               <div class="photo-grid" style="padding:0;">${photoCards(ex.photos || [], ex.cover_photo_id, ex.id)}</div>
@@ -958,7 +959,7 @@ if (themeToggle) {
   themeToggle.addEventListener("click", () => {
     const current = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", current);
-    localStorage.setItem("c2gno.theme", current);
+    localStore.setItem("c2gno.theme", current);
   });
 }
 

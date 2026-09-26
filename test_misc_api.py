@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import requests
 
-BASE = "http://localhost:8000"
+BASE = "http://localhost:8920"
 token = requests.post(f"{BASE}/api/admin/auth/login",
     json={"email": "admin@example.com", "password": "change-me-now"}).json()["access_token"]
 headers = {"Authorization": f"Bearer {token}"}

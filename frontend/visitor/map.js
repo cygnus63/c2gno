@@ -1,4 +1,5 @@
-import "./app.js?v=20260924ui";
+import { localStore, sessionStore } from "./storage.js?v=20260927";
+import "./app.js?v=20260927copy";
 import { COUNTRY_DATA } from "./countries.js?v=20260914";
 import { showNotice } from "./status.js";
 
@@ -61,7 +62,7 @@ const isTouchDevice = () =>
   navigator.maxTouchPoints > 0;
 
 function getLang() {
-  return localStorage.getItem("c2gno.lang") || "ko";
+  return localStore.getItem("c2gno.lang") || "ko";
 }
 
 function normalizeCountryId(value) {

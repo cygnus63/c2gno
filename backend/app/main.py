@@ -6,21 +6,25 @@ import re
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy.orm import Session
 
 from starlette.background import BackgroundTask
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
+from .auth import decode_access_token, token_hash
 from .config import get_settings
-from .database import db_context, init_db
+from .deps import request_token
+from .database import db_context, get_db, init_db
 from .limiter import get_client_ip, limiter
 from .monitoring import LogBudget
-from .models import VisitorLog
+from .models import Admin, ExhibitionStatus, Photo, RevokedToken, VisitorLog
 from .routes.admin import router as admin_router
+from .routes.cities import router as cities_router
 from .routes.public import render_exhibition_html, router as public_router
 from .services import retry_incomplete_jobs, seed_admin, seed_content
 from .storage import ensure_storage_layout
@@ -77,17 +81,21 @@ app.add_middleware(
 
 app.include_router(admin_router)
 app.include_router(public_router)
-from .routes.cities import router as cities_router
 app.include_router(cities_router)
 
 BOT_REGEX = re.compile(r"(bot|crawler|spider|slurp|facebookexternalhit|whatsapp|google|bing|yandex|duckduckgo|lighthouse)", re.IGNORECASE)
 ATTACK_PATH_REGEX = re.compile(r"(\.env|\.git|wp-admin|phpmyadmin|config\.php|\.sql|aws)", re.IGNORECASE)
 
 async def log_visitor(ip: str, path: str, user_agent: str, is_bot: bool) -> None:
-    with db_context() as db:
-        log = VisitorLog(ip_address=ip, path=path, user_agent=user_agent, is_bot=is_bot)
-        db.add(log)
-        db.commit()
+    try:
+        with db_context() as db:
+            log = VisitorLog(ip_address=ip, path=path, user_agent=user_agent, is_bot=is_bot)
+            db.add(log)
+    except HTTPException as exc:
+        # Logging must not turn a maintenance response into a background error.
+        if exc.status_code not in (409, 503):
+            raise
+
 
 
 def append_background_task(response, task: BackgroundTask) -> None:
@@ -194,13 +202,6 @@ media_root.mkdir(parents=True, exist_ok=True)
 derived_root = media_root / "derived"
 derived_root.mkdir(parents=True, exist_ok=True)
 
-from sqlalchemy.orm import Session
-from .database import get_db
-from .models import Photo, ExhibitionStatus, Admin, RevokedToken
-from .deps import request_token
-from .auth import decode_access_token, token_hash
-from fastapi import Depends, HTTPException
-from fastapi.responses import FileResponse
 
 def _is_admin(request: Request, db: Session) -> bool:
     token = request_token(request)

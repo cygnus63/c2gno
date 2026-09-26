@@ -3,10 +3,32 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <!-- Keep this bootstrap synchronous: Cloudflare must not defer the first-paint theme. -->
+  <meta name="theme-color" content="#faf9f6" />
+  <style>
+    html { background: #faf9f6; color-scheme: light; }
+    html[data-theme="dark"] { background: #0a0a0c; color-scheme: dark; }
+    body { margin: 0; background: inherit; min-height: 100vh; min-height: 100svh; }
+    html.no-transition, html.no-transition *, html.no-transition *::before,
+    html.no-transition *::after { transition: none !important; }
+  </style>
+  <script data-cfasync="false">
+    (() => {
+      const root = document.documentElement;
+      let theme = "light";
+      try { theme = localStorage.getItem("c2gno.theme") === "dark" ? "dark" : "light"; } catch (_) {}
+      root.classList.add("no-transition");
+      root.dataset.theme = theme;
+      root.style.colorScheme = theme;
+      root.style.background = theme === "dark" ? "#0a0a0c" : "#faf9f6";
+      document.querySelector('meta[name="theme-color"]').content = root.style.background;
+      document.addEventListener("DOMContentLoaded", () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-transition")));
+      }, { once: true });
+    })();
+  </script>
   <title>Exhibitions - c2gno</title>
-  <meta name="view-transition" content="same-origin" />
   <meta name="description" content="c2gno exhibitions" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Exhibition | c2gno" />
@@ -19,11 +41,10 @@
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css?v=20260924nav" />
+  <link rel="stylesheet" href="styles.css?v=20260924notch" />
 
-  <script src="/transitions.js?v=20260924safari"></script>
+  <script data-cfasync="false" src="/transitions.js?v=20260924safari"></script>
 </head>
 
 <body data-page="exhibition-index">
@@ -122,7 +143,7 @@
     })();
   </script>
 
-  <script type="module" src="app.js?v=20260924ui"></script>
+  <script type="module" src="app.js?v=20260927copy"></script>
 </body>
 
 </html>

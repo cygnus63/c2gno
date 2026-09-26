@@ -69,7 +69,7 @@ html[data-theme="dark"] {
 }
 
 /* Suppress all transitions during page load to prevent light→dark flash.
-   The .no-transition class is removed by the inline script once DOM is ready. */
+   The root class is set before parsing the body and removed after two frames. */
 .no-transition,
 .no-transition *,
 .no-transition *::before,
@@ -80,6 +80,7 @@ html[data-theme="dark"] {
 /* ── Reset ───────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
 html {
+  background: var(--bg);
   scroll-behavior: smooth;
   touch-action: manipulation;
   scrollbar-width: none; /* Firefox */
@@ -2391,7 +2392,17 @@ html[data-theme="dark"] body.header-scrolled .site-header {
 
 /* Cross-document navigation keeps the previous screen visible until arrival. */
 @view-transition {
-  navigation: auto;
+  navigation: none;
+}
+
+/* Opt in only for desktop pointers. Mobile navigation must not capture/fade
+   the entire viewport, including fixed and backdrop-filter layers. */
+@media (hover: hover) and (pointer: fine) {
+  @view-transition { navigation: auto; }
+}
+
+::view-transition-group(root) {
+  background: var(--bg);
 }
 
 ::view-transition-old(root) {
@@ -3188,8 +3199,7 @@ h1, h2, h3, p, .exhibition-card { overflow-wrap: anywhere; }
   cursor: pointer;
 }
 
-/* Exhibition entrance is one cover-ready fade, without nested page fades. */
-#visitor-app.exhibition-entering { opacity: 0; }
+/* Keep the exhibition shell visible while its images load. */
 html.page-transition-fallback body[data-page="exhibition"] main { animation: none; }
 
 .map-exhibition-list { margin: 24px 0; border-top: 1px solid var(--line); }

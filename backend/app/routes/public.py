@@ -131,9 +131,7 @@ def public_exhibitions(request: Request, db: Session = Depends(get_db)):
     return [serialize_exhibition(exhibition) for exhibition in exhibitions]
 
 
-@router.get("/exhibitions/{slug}", response_model=ExhibitionRead)
-@limiter.limit("60/minute")
-def exhibition_detail(request: Request, slug: str, db: Session = Depends(get_db)):
+def _get_public_exhibition(db: Session, slug: str) -> Exhibition:
     exhibition = (
         db.query(Exhibition)
         .options(selectinload(Exhibition.photos))
@@ -142,20 +140,20 @@ def exhibition_detail(request: Request, slug: str, db: Session = Depends(get_db)
     )
     if not exhibition:
         raise HTTPException(status_code=404, detail="Exhibition not found")
+    return exhibition
+
+
+@router.get("/exhibitions/{slug}", response_model=ExhibitionRead)
+@limiter.limit("60/minute")
+def exhibition_detail(request: Request, slug: str, db: Session = Depends(get_db)):
+    exhibition = _get_public_exhibition(db, slug)
     return serialize_exhibition(exhibition)
 
 
 @router.get("/exhibitions/{slug}/og", response_model=OgResponse)
 @limiter.limit("60/minute")
 def exhibition_og(request: Request, slug: str, db: Session = Depends(get_db)):
-    exhibition = (
-        db.query(Exhibition)
-        .options(selectinload(Exhibition.photos))
-        .filter(Exhibition.slug == slug, Exhibition.status != ExhibitionStatus.HIDDEN)
-        .first()
-    )
-    if not exhibition:
-        raise HTTPException(status_code=404, detail="Exhibition not found")
+    exhibition = _get_public_exhibition(db, slug)
 
     cover_image = None
     if exhibition.cover_photo_id:
@@ -212,6 +210,30 @@ def render_exhibition_html(slug: str, request: Request) -> HTMLResponse:
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <!-- Keep this bootstrap synchronous: Cloudflare must not defer the first-paint theme. -->
+  <meta name="theme-color" content="#faf9f6" />
+  <style>
+    html {{ background: #faf9f6; color-scheme: light; }}
+    html[data-theme="dark"] {{ background: #0a0a0c; color-scheme: dark; }}
+    body {{ margin: 0; background: inherit; min-height: 100vh; min-height: 100svh; }}
+    html.no-transition, html.no-transition *, html.no-transition *::before,
+    html.no-transition *::after {{ transition: none !important; }}
+  </style>
+  <script data-cfasync="false">
+    (() => {{
+      const root = document.documentElement;
+      let theme = "light";
+      try {{ theme = localStorage.getItem("c2gno.theme") === "dark" ? "dark" : "light"; }} catch (_) {{}}
+      root.classList.add("no-transition");
+      root.dataset.theme = theme;
+      root.style.colorScheme = theme;
+      root.style.background = theme === "dark" ? "#0a0a0c" : "#faf9f6";
+      document.querySelector('meta[name="theme-color"]').content = root.style.background;
+      document.addEventListener("DOMContentLoaded", () => {{
+        requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-transition")));
+      }}, {{ once: true }});
+    }})();
+  </script>
     <title>{html_title}</title>
     <meta name="description" content="{html_desc}" />
     <meta property="og:title" content="{html_title}" />
@@ -223,12 +245,24 @@ def render_exhibition_html(slug: str, request: Request) -> HTMLResponse:
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     {image_tag}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-    <link rel="stylesheet" href="/styles.css?v=20260921d" />
-    <script src="/transitions.js?v=20260921"></script>
+    <link rel="stylesheet" href="/styles.css?v=20260924notch" />
+    <script data-cfasync="false" src="/transitions.js?v=20260924notch"></script>
   </head>
   <body data-page="exhibition" data-slug="{html_slug}" data-ga4="{settings.ga4_measurement_id}">
-    <div id="visitor-app"></div>
-    <script type="module" src="/exhibition.js?v=20260921e"></script>
+    <div id="visitor-app">
+      <header class="site-header">
+        <a class="site-mark" href="/index.html" aria-label="c2gno home">
+          <img class="logo logo-light" src="/logo_black.png" alt="c2gno" />
+          <img class="logo logo-dark" src="/logo_white.png" alt="c2gno" />
+        </a>
+      </header>
+      <main class="shell" aria-busy="true">
+        <h1>{html_title}</h1>
+        <p role="status">전시를 불러오는 중입니다… / Loading exhibition…</p>
+        <a class="recovery-link" href="/exhibition.html">전시 목록 / All exhibitions</a>
+      </main>
+    </div>
+    <script data-cfasync="false" type="module" src="/exhibition.js?v=20260927copy"></script>
   </body>
 </html>"""
     return HTMLResponse(

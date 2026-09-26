@@ -36,7 +36,9 @@ export async function fetchJson(path, options = {}) {
           ? (english ? 'Check your email and password.' : '이메일과 비밀번호를 확인해주세요.')
           : (english ? 'Your session expired. Sign in again.' : '로그인이 만료되었습니다. 다시 로그인해주세요.'),
         403: english ? 'You do not have permission.' : '이 작업을 수행할 권한이 없습니다.',
-        409: english ? 'This URL slug is already in use.' : '이미 사용 중인 Slug입니다. 다른 값을 입력해주세요.',
+        409: payload.detail === 'Slug already exists'
+          ? (english ? 'This URL slug is already in use.' : '이미 사용 중인 Slug입니다. 다른 값을 입력해주세요.')
+          : (english ? 'Data is in use. Please try again shortly.' : '다른 작업이 데이터를 사용 중입니다. 잠시 후 다시 시도해주세요.'),
         429: english ? 'Too many requests. Please try again in a minute.' : '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.',
       };
       let detail = Array.isArray(payload.detail)

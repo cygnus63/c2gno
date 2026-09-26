@@ -10,7 +10,8 @@
   <link rel="stylesheet" href="styles.css?v=20260910" />
   <script>
     (function() {
-      var theme = localStorage.getItem('c2gno.theme') || 'light';
+      var theme = 'light';
+        try { theme = localStorage.getItem('c2gno.theme') || 'light'; } catch (_) {}
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
@@ -50,7 +51,7 @@
     </section>
   </main>
 
-  <script type="module" src="app.js?v=20260921e"></script>
+  <script type="module" src="app.js?v=20260927copy"></script>
 </body>
 
 </html>

@@ -2,18 +2,15 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from pathlib import Path
+
 import httpx
 
-from sqlalchemy.orm import Session
-
 from .auth import hash_password
-
 from .config import get_settings
 from .database import db_context
 from .media import extract_exif, extract_numeric_suffix, parse_filename_datetime
 from .models import Admin, Exhibition, ExhibitionLocation, ExhibitionStatus, Photo, ProcessingStatus, SiteContent
-from .storage import build_storage_key, delete_media_file, save_assets
+from .storage import build_storage_key, delete_media_file, media_url, save_assets
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +66,6 @@ def seed_content() -> None:
 
 
 def serialize_photo(photo: Photo) -> dict:
-    from .storage import media_url
-
     return {
         "id": photo.id,
         "exhibition_id": photo.exhibition_id,

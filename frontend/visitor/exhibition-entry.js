@@ -28,7 +28,6 @@ export async function revealExhibition(root) {
     cards.forEach(observeReveal);
     return;
   }
-  root.classList.add('exhibition-entering');
   root.setAttribute('aria-busy', 'true');
   const firstScreen = cards.filter(card => {
     const rect = card.getBoundingClientRect();
@@ -49,21 +48,7 @@ export async function revealExhibition(root) {
   flushMasonry();
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   root.dataset.entered = 'true';
-  root.classList.remove('exhibition-entering');
   root.removeAttribute('aria-busy');
-  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  if (!motion.matches && root.animate) {
-    const animation = root.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: 760, easing: 'cubic-bezier(0.25, 0.1, 0.25, 1)', fill: 'backwards',
-    });
-    const finish = () => animation.finish();
-    const onMotionChange = () => { if (motion.matches) finish(); };
-    root.addEventListener('focusin', finish, { once: true });
-    motion.addEventListener('change', onMotionChange);
-    await animation.finished.catch(() => {});
-    root.removeEventListener('focusin', finish);
-    motion.removeEventListener('change', onMotionChange);
-  }
   // Preserve individual reveals for photos further down the exhibition.
   belowFold.forEach(observeReveal);
 }

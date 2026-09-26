@@ -10,14 +10,14 @@ import sqlite3
 import tarfile
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 from fastapi import HTTPException
 
 from .config import get_settings
+from .maintenance import data_lease
 
-# Global Lock to prevent concurrent backup/restore/upload operations
+# Serialize backup creation in this worker; file leases coordinate restoration across workers.
 _backup_lock = threading.Lock()
 
 # Global state to track backup progress
@@ -95,6 +95,7 @@ def _cleanup_old_backups(backup_dir: Path, keep_count: int = 10):
         except Exception:
             pass
 
+@data_lease()
 def create_backup(is_manual: bool = False) -> str:
     if not _backup_lock.acquire(blocking=False):
         set_backup_status("error", "다른 백업/복원 작업이 이미 진행 중입니다.", 0)
@@ -102,8 +103,10 @@ def create_backup(is_manual: bool = False) -> str:
 
     try:
         settings = get_settings()
+        if not settings.db_file_path.is_file():
+            raise FileNotFoundError("Configured database does not exist")
         backup_dir = get_backups_dir()
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         backup_name = f"c2gno_backup_{timestamp}"
         final_archive_path = backup_dir / f"{backup_name}.tar.gz"
         
@@ -202,116 +205,109 @@ def list_backups() -> list[dict]:
     backups.sort(key=lambda x: x["created_at"], reverse=True)
     return backups
 
+def _copy_database(source: Path, destination: Path):
+    # SQLite's backup API updates the existing inode, including WAL handling.
+    # Other workers' idle pooled connections therefore see the restored DB too.
+    with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as src:
+        with closing(sqlite3.connect(destination)) as dst:
+            src.backup(dst)
+
+
+def _remove_entry(path: Path):
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+@data_lease(exclusive=True)
 def restore_backup(filename: str):
-    if not _backup_lock.acquire(blocking=False):
-        raise HTTPException(status_code=409, detail="Backup or restore is currently in progress. Please wait.")
-        
-    try:
-        settings = get_settings()
-        if ".." in filename or "/" in filename or "\\" in filename:
-            raise HTTPException(status_code=400, detail="Invalid filename")
-            
-        backup_dir = get_backups_dir()
-        archive_path = backup_dir / filename
-        
-        if not archive_path.exists() or not archive_path.is_file():
-            raise HTTPException(status_code=404, detail="Backup archive not found")
-        
-        with tempfile.TemporaryDirectory() as temp_dir:
-            temp_dir_path = Path(temp_dir)
-            extracted_base = temp_dir_path
-            
-            # 1. 압축 해제 및 구조 자동 감지
-            try:
-                with tarfile.open(archive_path, "r:gz") as tar:
-                    names = tar.getnames()
-                    if not names:
-                        raise Exception("Archive is empty")
-                        
-                    # 구버전(최상위 폴더 존재) 감지
-                    is_legacy = False
-                    if "app.db" not in names and any(n.endswith("/app.db") for n in names):
-                        is_legacy = True
-                        archive_basename = filename.replace(".tar.gz", "")
-                        extracted_base = temp_dir_path / archive_basename
-                        
-                    for member in tar.getmembers():
-                        if member.name.startswith('/') or '..' in member.name:
-                            raise HTTPException(400, "Invalid archive member path")
-                    tar.extractall(path=temp_dir_path, filter="data")
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"Failed to extract archive: {e}")
-                
-            extracted_db = extracted_base / "app.db"
-            extracted_storage = extracted_base / "storage"
-            
-            if not extracted_db.exists():
-                raise HTTPException(status_code=400, detail="Invalid backup archive: missing app.db")
-                
-            # 2. 롤백을 위한 현재 데이터 안전 이동 (Atomic Rollback 준비)
-            rollback_dir = backup_dir / f"rollback_prep_{int(time.time())}"
-            rollback_dir.mkdir(parents=True, exist_ok=True)
-            
-            try:
-                # Move current DB
-                if settings.db_file_path.exists():
-                    shutil.move(settings.db_file_path, rollback_dir / "app.db")
-                
-                # Move current storage (rename is atomic and fast)
-                if settings.nas_photo_root.exists():
-                    settings.nas_photo_root.rename(rollback_dir / "storage")
-                    
-            except Exception as prep_err:
-                # 복원 시작 전에 실패한 경우 제자리로
-                if (rollback_dir / "app.db").exists():
-                    shutil.move(rollback_dir / "app.db", settings.db_file_path)
-                if (rollback_dir / "storage").exists():
-                    (rollback_dir / "storage").rename(settings.nas_photo_root)
-                shutil.rmtree(rollback_dir, ignore_errors=True)
-                raise HTTPException(status_code=500, detail=f"Failed to prepare rollback environment: {prep_err}")
+    from .database import engine
 
-            # 3. 데이터 교체 (본격 복원)
-            try:
-                # DB 복원
-                shutil.move(extracted_db, settings.db_file_path)
-                
-                # Storage 복원
-                settings.nas_photo_root.mkdir(parents=True, exist_ok=True)
-                if extracted_storage.exists():
-                    for item in extracted_storage.iterdir():
-                        if item.is_dir():
-                            shutil.copytree(item, settings.nas_photo_root / item.name)
-                        else:
-                            shutil.copy2(item, settings.nas_photo_root / item.name)
-                            
-            except Exception as restore_err:
-                # 치명적: 복원 중 실패! -> 롤백 실행
-                # 새로 쓰던 것들 지우기
-                if settings.db_file_path.exists():
-                    settings.db_file_path.unlink()
-                if settings.nas_photo_root.exists():
-                    shutil.rmtree(settings.nas_photo_root)
-                
-                # 원상 복구
-                if (rollback_dir / "app.db").exists():
-                    shutil.move(rollback_dir / "app.db", settings.db_file_path)
-                if (rollback_dir / "storage").exists():
-                    (rollback_dir / "storage").rename(settings.nas_photo_root)
-                
-                raise HTTPException(status_code=500, detail=f"CRITICAL: Restore failed mid-way, but rollback was successful. Error: {restore_err}")
+    if not filename or Path(filename).name != filename or ".." in filename or "\\" in filename:
+        raise HTTPException(400, "Invalid filename")
+    settings = get_settings()
+    archive_path = get_backups_dir() / filename
+    if not archive_path.is_file():
+        raise HTTPException(404, "Backup archive not found")
 
-            # 4. 성공 시 롤백 임시 폴더 삭제
-            shutil.rmtree(rollback_dir, ignore_errors=True)
-            
-            # 다음 번 백업이 반드시 새로 돌도록 상태 파일 삭제
-            state_file = backup_dir / ".backup_state.json"
-            if state_file.exists():
-                try:
-                    state_file.unlink()
-                except Exception:
-                    pass
-    finally:
-        _backup_lock.release()
+    with tempfile.TemporaryDirectory() as directory:
+        extracted = Path(directory)
+        try:
+            with tarfile.open(archive_path, "r:gz") as archive:
+                for member in archive.getmembers():
+                    if (Path(member.name).is_absolute() or ".." in Path(member.name).parts
+                            or not (member.isfile() or member.isdir())):
+                        raise ValueError("Archive must contain only regular files and directories")
+                archive.extractall(extracted, filter="data")
+            base = extracted
+            if not (base / "app.db").is_file():
+                candidates = list(extracted.glob("*/app.db"))
+                if len(candidates) != 1:
+                    raise ValueError("Missing or ambiguous app.db")
+                base = candidates[0].parent
+            source_db = base / "app.db"
+            source_storage = base / "storage"
+            if not source_storage.is_dir():
+                raise ValueError("Missing storage directory")
+            with closing(sqlite3.connect(source_db.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                if db.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                    raise ValueError("Database integrity check failed")
+                tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if not {"admins", "exhibitions", "photos", "site_content"} <= tables:
+                    raise ValueError("Not an application database")
+        except (tarfile.TarError, OSError, ValueError, sqlite3.Error) as exc:
+            raise HTTPException(400, f"Invalid backup archive: {exc}") from exc
+
+        root = settings.nas_photo_root
+        if settings.db_file_path.is_relative_to(root):
+            raise HTTPException(400, "Database must be stored outside the media directory")
+        root.mkdir(parents=True, exist_ok=True)
+        # Stage inside the mounted filesystem; never rename the mount itself.
+        work = Path(tempfile.mkdtemp(prefix=".restore-", dir=root))
+        rollback_db = work / "app.db"
+        old = work / "old"
+        new = work / "new"
+        old.mkdir()
+        moved = []
+        installed = []
+        db_touched = False
+        preserve_recovery = False
+        recovery_marker = settings.db_file_path.parent / '.restore-recovery-required'
+        engine.dispose()
+        try:
+            shutil.copytree(source_storage, new)
+            _copy_database(settings.db_file_path, rollback_db)
+            recovery_marker.write_text(str(work))
+            for entry in list(root.iterdir()):
+                if entry == work:
+                    continue
+                entry.rename(old / entry.name)
+                moved.append(entry.name)
+            for entry in list(new.iterdir()):
+                entry.rename(root / entry.name)
+                installed.append(entry.name)
+            db_touched = True
+            _copy_database(source_db, settings.db_file_path)
+        except BaseException as exc:
+            try:
+                if db_touched:
+                    _copy_database(rollback_db, settings.db_file_path)
+                for name in installed:
+                    _remove_entry(root / name)
+                for name in moved:
+                    (old / name).rename(root / name)
+            except Exception as rollback_error:
+                preserve_recovery = True
+                raise HTTPException(500, f"Restore and rollback failed; recovery files retained at {work}") from rollback_error
+            raise HTTPException(500, "Restore failed; original data retained") from exc
+        finally:
+            engine.dispose()
+            if not preserve_recovery:
+                recovery_marker.unlink(missing_ok=True)
+                shutil.rmtree(work, ignore_errors=True)
+        (get_backups_dir() / ".backup_state.json").unlink(missing_ok=True)
+
 
 def delete_backup(filename: str):
     if ".." in filename or "/" in filename or "\\" in filename:

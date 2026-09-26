@@ -5,7 +5,7 @@ import time
 import requests
 from PIL import Image
 
-BASE = "http://localhost:8000"
+BASE = "http://localhost:8920"
 
 # Login
 token = requests.post(f"{BASE}/api/admin/auth/login",

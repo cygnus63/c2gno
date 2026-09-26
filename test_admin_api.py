@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image
 import io
 
-BASE = "http://localhost:8000"
+BASE = "http://localhost:8920"
 RESULTS = []
 
 def log(name, passed, detail=""):

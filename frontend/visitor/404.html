@@ -4,14 +4,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <!-- Keep this bootstrap synchronous: Cloudflare must not defer the first-paint theme. -->
+  <meta name="theme-color" content="#faf9f6" />
+  <style>
+    html { background: #faf9f6; color-scheme: light; }
+    html[data-theme="dark"] { background: #0a0a0c; color-scheme: dark; }
+    body { margin: 0; background: inherit; min-height: 100vh; min-height: 100svh; }
+    html.no-transition, html.no-transition *, html.no-transition *::before,
+    html.no-transition *::after { transition: none !important; }
+  </style>
+  <script data-cfasync="false">
+    (() => {
+      const root = document.documentElement;
+      let theme = "light";
+      try { theme = localStorage.getItem("c2gno.theme") === "dark" ? "dark" : "light"; } catch (_) {}
+      root.classList.add("no-transition");
+      root.dataset.theme = theme;
+      root.style.colorScheme = theme;
+      root.style.background = theme === "dark" ? "#0a0a0c" : "#faf9f6";
+      document.querySelector('meta[name="theme-color"]').content = root.style.background;
+      document.addEventListener("DOMContentLoaded", () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-transition")));
+      }, { once: true });
+    })();
+  </script>
   <title>페이지를 찾을 수 없습니다 — c2gno</title>
   <meta name="description" content="요청하신 페이지를 찾을 수 없습니다." />
   <meta name="robots" content="noindex" />
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme", t); document.documentElement.style.background = t === "dark" ? "#0d0d0d" : "#f8f8f6"; }();</script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="/styles.css?v=20260924nav" />
+  <link rel="stylesheet" href="/styles.css?v=20260924notch" />
   <style>
     .error-page {
       min-height: 100svh;
@@ -110,7 +133,7 @@
       opacity: 0.6;
     }
   </style>
-  <script src="/transitions.js?v=20260924safari"></script>
+  <script data-cfasync="false" src="/transitions.js?v=20260924safari"></script>
 </head>
 
 <body data-page="error-404">
@@ -124,16 +147,17 @@
     </svg>
     <h1 class="error-title" id="error-title">페이지를 찾을 수 없습니다</h1>
     <p class="error-desc" id="error-desc">요청하신 페이지가 존재하지 않거나,<br>삭제되었거나, 주소가 변경되었을 수 있습니다.</p>
-    <nav class="error-actions" aria-label="복구 내비게이션">
+    <nav id="error-actions" class="error-actions" aria-label="복구 내비게이션">
       <a href="/" class="error-btn primary" id="btn-home">홈으로</a>
-      <a href="/gallery.html" class="error-btn secondary">갤러리</a>
-      <button class="error-btn secondary" onclick="history.back()">이전 페이지</button>
+      <a href="/gallery.html" id="btn-gallery" class="error-btn secondary">갤러리</a>
+      <button id="btn-back" class="error-btn secondary" onclick="history.back()">이전 페이지</button>
     </nav>
-    <p class="error-note" id="error-note">404 — Page not found</p>
+    <p class="error-note" id="error-note">404 — 페이지를 찾을 수 없습니다</p>
   </main>
   <script>
     (function () {
-      var lang = localStorage.getItem("c2gno.lang") || "ko";
+      var lang = "ko";
+      try { lang = localStorage.getItem("c2gno.lang") || "ko"; } catch (_) {}
       if (lang === "en") {
         var t = document.getElementById("error-title");
         var d = document.getElementById("error-desc");
@@ -142,7 +166,11 @@
         if (t) t.textContent = "Page Not Found";
         if (d) d.innerHTML = "The page you requested does not exist,<br>has been removed, or the URL has changed.";
         if (h) h.textContent = "Home";
-        if (n) n.textContent = "404 — 페이지를 찾을 수 없습니다";
+        if (n) n.textContent = "404 — Page not found";
+        document.getElementById("btn-gallery").textContent = "Gallery";
+        document.getElementById("btn-back").textContent = "Previous page";
+        document.getElementById("error-actions").setAttribute("aria-label", "Recovery navigation");
+        document.documentElement.lang = "en";
         document.title = "Page Not Found — c2gno";
       }
     })();

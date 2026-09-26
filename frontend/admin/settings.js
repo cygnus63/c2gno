@@ -1,6 +1,7 @@
-import { fetchJson, hasAccessTokenCookieMarker } from "/assets/visitor/request.js?v=20260921e";
+import { localStore, sessionStore } from "/assets/visitor/storage.js?v=20260927";
+import { fetchJson, hasAccessTokenCookieMarker } from "/assets/visitor/request.js?v=20260927";
 import "/assets/visitor/dialogs.js";
-window.localStorage.removeItem("c2gno.admin.token");
+localStore.removeItem("c2gno.admin.token");
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -357,6 +358,6 @@ if (themeToggle) {
   themeToggle.addEventListener("click", () => {
     const current = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", current);
-    localStorage.setItem("c2gno.theme", current);
+    localStore.setItem("c2gno.theme", current);
   });
 }

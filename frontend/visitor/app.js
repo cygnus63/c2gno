@@ -1,7 +1,8 @@
+import { localStore, sessionStore } from "./storage.js?v=20260927";
 import { setMasonrySpan, flushMasonry, imageDimensions } from "./masonry.js?v=20260921c";
 import { observeReveal, clearReveals } from "./reveal.js?v=20260921c";
 import { showNotice, clearNotice } from "./status.js";
-import { fetchJson, hasAccessTokenCookieMarker } from "./request.js?v=20260921e";
+import { fetchJson, hasAccessTokenCookieMarker } from "./request.js?v=20260927";
 import "./dialogs.js";
 import { COUNTRY_DATA } from "./countries.js?v=20260914";
 
@@ -16,7 +17,7 @@ async function getCitiesData(iso2) {
   return cityRequests.get(iso2);
 }
 
-localStorage.removeItem("c2gno.admin.token");
+localStore.removeItem("c2gno.admin.token");
 const copy = {
   ko: {
     heroTitle: "Capture Moments, Treasure Memories",
@@ -75,7 +76,7 @@ const copy = {
     uploadErrorFailed: "업로드 실패",
     uploadErrorNetwork: "네트워크 오류",
     uploadInstructionDrop: "사진을 드래그하거나 클릭해서 선택",
-    uploadInstructionSupport: "JPG, PNG, HEIC 지원 · 여러 장 선택 가능",
+    uploadInstructionSupport: "JPG, JPEG, PNG 지원 · 여러 장 선택 가능",
     uploadWithoutExhibition: "— 전시 없이 업로드 —",
   },
   en: {
@@ -104,8 +105,8 @@ const copy = {
     adminDelete: "Delete",
     adminSave: "Save Changes",
     adminMode: "Admin Mode",
-    adminLogin: "로그인",
-    adminSignIn: "로그인",
+    adminLogin: "Admin login",
+    adminSignIn: "Sign in",
     adminEditTitle: "Edit Exhibition",
     adminCreateTitle: "Create Exhibition",
     adminUploadTitle: "Upload Photos",
@@ -135,14 +136,14 @@ const copy = {
     uploadErrorFailed: "Upload failed",
     uploadErrorNetwork: "Network error",
     uploadInstructionDrop: "Drag or click to select photos",
-    uploadInstructionSupport: "Supports JPG, PNG, HEIC · Multiple selection allowed",
+    uploadInstructionSupport: "Supports JPG, JPEG, PNG · Multiple selection allowed",
     uploadWithoutExhibition: "— Upload without exhibition —",
   },
 };
 
 const state = {
-  theme: localStorage.getItem("c2gno.theme") || "light",
-  lang: localStorage.getItem("c2gno.lang") || "ko",
+  theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+  lang: localStore.getItem("c2gno.lang") || "ko",
   cursor: null,
   exhausted: false,
   loading: false,
@@ -151,7 +152,7 @@ const state = {
   exhibitions: [],
   adminIdentity: null,
   adminExhibitions: [],
-  editMode: localStorage.getItem("c2gno.admin.editMode") === "true",
+  editMode: localStore.getItem("c2gno.admin.editMode") === "true",
 };
 
 const page = document.body.dataset.page || "";
@@ -219,12 +220,16 @@ function track(name, params = {}) {
 
 function applyPreferences() {
   document.documentElement.dataset.theme = state.theme;
+  document.documentElement.style.colorScheme = state.theme;
+  document.documentElement.style.background = state.theme === "dark" ? "#0a0a0c" : "#faf9f6";
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.content = document.documentElement.style.background;
   document.documentElement.lang = state.lang;
   
   document.body.dataset.admin = state.adminIdentity ? "true" : "false";
   document.body.dataset.adminEdit = (state.adminIdentity && state.editMode) ? "true" : "false";
-  localStorage.setItem("c2gno.theme", state.theme);
-  localStorage.setItem("c2gno.lang", state.lang);
+  localStore.setItem("c2gno.theme", state.theme);
+  localStore.setItem("c2gno.lang", state.lang);
   const t = currentCopy();
 
   setText("#spotlight-title", t.spotlightTitle);
@@ -266,14 +271,14 @@ function setupIntro() {
   const overlay = qs("#intro-overlay");
   if (!overlay) return;
   const bottomControls = qs(".bottom-controls");
-  if (sessionStorage.getItem("c2gno.intro.played")) {
+  if (sessionStore.getItem("c2gno.intro.played")) {
     overlay.classList.add("hidden");
     setTimeout(() => overlay.remove(), 800);
     return;
   }
   // Hide bottom controls during intro
   if (bottomControls) bottomControls.style.opacity = "0";
-  sessionStorage.setItem("c2gno.intro.played", "true");
+  sessionStore.setItem("c2gno.intro.played", "true");
 
   // Typography intro timing
   setTimeout(() => {
@@ -1044,7 +1049,7 @@ function uploadFormHtml(preselectedExhibitionId) {
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><polyline points="17 8 12 3 7 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         <p>${currentCopy().uploadInstructionDrop}</p>
         <span>${currentCopy().uploadInstructionSupport}</span>
-        <input id="admin-upload-input" name="files" type="file" accept="image/*" multiple required style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
+        <input id="admin-upload-input" name="files" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple required style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
       </div>
       <div id="admin-upload-preview" class="admin-upload-preview"></div>
       <div id="admin-upload-progress-wrap" style="display:none;margin-bottom:16px;">
@@ -1521,7 +1526,7 @@ function setupGlobalActions() {
     try {
       if (button.classList.contains("js-admin-mode-toggle")) {
         state.editMode = !state.editMode;
-        localStorage.setItem("c2gno.admin.editMode", state.editMode ? "true" : "false");
+        localStore.setItem("c2gno.admin.editMode", state.editMode ? "true" : "false");
         document.body.dataset.adminEdit = (state.adminIdentity && state.editMode) ? "true" : "false";
         if (state.exhibitions.length && (qs("#exhibition-grid") || qs("#exhibition-grid-archive"))) {
           renderExhibitions(state.exhibitions);

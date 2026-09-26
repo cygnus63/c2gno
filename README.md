@@ -1,4 +1,4 @@
-@c2gno portfolioProject
+# c2gno Photography Portfolio
 
 ## Stack
 - `Nginx` for static delivery and reverse proxy
@@ -15,9 +15,31 @@
 - `storage/` local fallback storage mount for originals and derivatives
 
 ## Run
-1. Copy `.env.example` to `.env` and update secrets plus NAS path.
-2. Start the stack with `docker compose up --build`.
-3. Open `/admin/` for the dashboard and `/` for the visitor site.
+1. Copy `.env.example` to `.env`. Set a random `JWT_SECRET`, a unique admin
+   password, your public URL, and matching CORS origin. Existing installations
+   should keep their current `.env` and database path; do not overwrite them
+   with the example. Admin credentials seed a new database and do not change
+   an existing administrator's password.
+2. Set the `C2GNO_*` host paths and `PUID`/`PGID`. Create the database and storage
+   directories and ensure that UID/GID can write to them. The example uses
+   `./data/sqlite` and `./storage`; absolute NAS paths are also supported.
+3. Run `docker compose config --quiet` to validate configuration, then
+   `docker compose up -d --build` when ready to deploy.
+4. Forward your HTTPS reverse proxy to Nginx on port 8920. Open `/admin/` for
+   the dashboard and `/` for the visitor site. Production login cookies require
+   HTTPS. For an isolated HTTP development instance only, use
+   `ENVIRONMENT=development` and corresponding local URL/CORS settings.
+
+The example's `DATABASE_URL=sqlite:////app/data/app.db` is a **container** path;
+it maps to `app.db` inside `C2GNO_DB_DIR` on the host. Compose fixes the container
+media path at `/app/storage`. Preserve the existing database filename/path during
+updates to avoid accidentally starting an empty database.
+
+Docker builds include only backend application source and requirements. `.env`,
+databases, uploaded media, tests and QA reports are excluded from the build
+context. Database and media persist through the Compose mounts; keep backups
+before upgrading. Frontend files and Nginx configuration are mounted from the
+host, so deploy those files together with the rebuilt backend.
 
 ## Environment
 - `JWT_SECRET`
@@ -27,6 +49,9 @@
 - `NAS_PHOTO_ROOT`
 - `APP_BASE_URL`
 - `GA4_MEASUREMENT_ID`
+
+`.env.example` also documents host mounts, UID/GID, proxy trust and optional
+Telegram settings. Empty analytics/Telegram values disable those integrations.
 
 ## Trusted proxy configuration
 
@@ -44,9 +69,27 @@ access. Until configured, users behind that upstream share a rate limit.
 Keep the backend port private; do not enable Uvicorn's automatic proxy handling.
 
 ## Backup & Restore
-Automated scripts are available to backup the SQLite database, uploaded media (`storage/`), and configuration (`.env`).
-- **Backup**: Run `./infra/scripts/backup.sh` from the project root. This creates a `.tar.gz` archive in the `./backups` directory. You can set this up as a cron job for daily backups.
-- **Restore**: Run `./infra/scripts/restore.sh ./backups/c2gno_backup_YYYYMMDD_HHMMSS.tar.gz` from the project root. This will overwrite your current database and storage with the backup contents.
+The shell helpers use the running Compose backend's configuration, so custom
+`DATABASE_URL` and storage mounts match the application. Run the rebuilt stack
+before using these commands.
+- **Backup**: `./infra/scripts/backup.sh`. Archives are stored in `backups/` next
+  to the configured database and are also available in the admin dashboard.
+- **Restore**: `./infra/scripts/restore.sh c2gno_backup_TIMESTAMP.tar.gz` for a
+  stored backup, or pass a local archive path. Confirm the replacement when
+  prompted. The helper restarts the backend after a successful restore to reload
+  scheduled jobs. Original data is rolled back if replacement fails.
+- Archives contain the database and media. Keep `.env` separately in a secure
+  configuration backup; restoration does not overwrite deployment credentials.
+- Restore requires no active DB sessions/uploads; a busy system returns 409.
+  Retry during a quiet period. A shared file lease prevents new sessions during
+  restore, including sessions from other workers using the same database.
+- The maintenance lock and SQLite database require a local filesystem supporting
+  file locks. Do not remove `.maintenance.lock` while workers are running.
+- If a restore is interrupted or rollback also fails, requests return 503 and
+  `.restore-recovery-required` beside the database points to preserved recovery
+  files. Stop all backend workers before manual recovery; preserve that directory,
+  restore a verified database/media pair, then remove the marker and restart.
+  Do not clear the marker merely to suppress the error.
 
 ## Security resource limits
 
@@ -67,3 +110,16 @@ virtual environment, or rebuild and restart the production containers. Apply the
 Nginx configuration too so derived media is served through access checks. Existing
 public browser/CDN copies from the old 30-day cache policy cannot be recalled by
 this change; invalidate any managed CDN cache separately.
+
+## Tests
+
+- Frontend regression checks: `npm test` (Node.js required; no npm dependencies).
+- Backend regression checks: `.venv/bin/python -m pytest backend/tests -q` after installing `backend/requirements.txt` in the virtual environment. These tests use temporary databases and storage.
+- Shared country metadata lives in `frontend/visitor/countries.js`; the admin module re-exports it.
+- Optional UI smoke tests: install `pytest-playwright` and its Chromium browser
+  in your QA environment, start `qa/serve.py`, then set
+  `C2GNO_UI_TEST_BASE_URL=http://127.0.0.1:8095` and run
+  `.venv/bin/python -m pytest test_ui.py -q`. Set `C2GNO_UI_TEST_EMAIL` and
+  `C2GNO_UI_TEST_PASSWORD` to that isolated instance's test credentials for the
+  login check. Without a URL the module is skipped; without credentials the
+  login check is skipped. Do not use production credentials in test files.

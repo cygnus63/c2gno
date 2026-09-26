@@ -1,27 +1,28 @@
-import { revealExhibition } from "./exhibition-entry.js?v=20260921d";
+import { localStore, sessionStore } from "./storage.js?v=20260927";
+import { revealExhibition } from "./exhibition-entry.js?v=20260924visible";
 import { setMasonrySpan, flushMasonry, imageDimensions } from "./masonry.js?v=20260921c";
 import { clearReveals } from "./reveal.js?v=20260921c";
 import { showNotice, clearNotice } from "./status.js";
-import { fetchJson, hasAccessTokenCookieMarker } from "./request.js?v=20260921e";
+import { fetchJson, hasAccessTokenCookieMarker } from "./request.js?v=20260927";
 import "./dialogs.js";
 import { COUNTRY_DATA } from "./countries.js?v=20260914";
 
-localStorage.removeItem("c2gno.admin.token");
+localStore.removeItem("c2gno.admin.token");
 const slug = document.body.dataset.slug;
 
 const state = {
-  theme: localStorage.getItem("c2gno.theme") || "light",
-  lang: localStorage.getItem("c2gno.lang") || "ko",
+  theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+  lang: localStore.getItem("c2gno.lang") || "ko",
   adminIdentity: null,
   exhibition: null,
-  editMode: localStorage.getItem("c2gno.admin.editMode") === "true",
+  editMode: localStore.getItem("c2gno.admin.editMode") === "true",
 };
 
 const t = {
   ko: {
     statusActive: "진행 중", statusEnded: "종료", statusHidden: "비공개",
     uploadDrop: "사진을 드래그하거나 클릭해서 선택",
-    uploadSupport: "JPG, PNG, HEIC 지원 · 여러 장 선택 가능",
+    uploadSupport: "JPG, JPEG, PNG 지원 · 여러 장 선택 가능",
     errNoFile: "파일을 선택해주세요.",
     uploadDone: "완료!",
     errUploadFail: "업로드 실패",
@@ -55,7 +56,7 @@ const t = {
   en: {
     statusActive: "Active", statusEnded: "Ended", statusHidden: "Hidden",
     uploadDrop: "Drag or click to select photos",
-    uploadSupport: "Supports JPG, PNG, HEIC · Multiple selection allowed",
+    uploadSupport: "Supports JPG, JPEG, PNG · Multiple selection allowed",
     errNoFile: "Please select a file.",
     uploadDone: "Done!",
     errUploadFail: "Upload failed",
@@ -68,8 +69,8 @@ const t = {
     adminDelete: "Delete",
     adminSave: "Save Changes",
     adminMode: "Admin Mode",
-    adminLogin: "로그인",
-    adminSignIn: "로그인",
+    adminLogin: "Admin login",
+    adminSignIn: "Sign in",
     fieldEmail: "Email",
     fieldPassword: "Password",
     fieldTitleKo: "Korean Title",
@@ -160,6 +161,10 @@ function escapeHtml(value) {
 
 function applyPreferences() {
   document.documentElement.dataset.theme = state.theme;
+  document.documentElement.style.colorScheme = state.theme;
+  document.documentElement.style.background = state.theme === "dark" ? "#0a0a0c" : "#faf9f6";
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.content = document.documentElement.style.background;
   document.body.dataset.admin = state.adminIdentity ? "true" : "false";
   document.body.dataset.adminEdit = (state.adminIdentity && state.editMode) ? "true" : "false";
   renderAdminDock();
@@ -787,7 +792,7 @@ function uploadFormHtml() {
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><polyline points="17 8 12 3 7 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         <p>${i18n().uploadDrop}</p>
         <span>${i18n().uploadSupport}</span>
-        <input id="admin-upload-input" name="files" type="file" accept="image/*" multiple required style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
+        <input id="admin-upload-input" name="files" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple required style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
       </div>
       <div id="admin-upload-preview" class="admin-upload-preview"></div>
       <div id="admin-upload-progress-wrap" style="display:none;margin-bottom:16px;">
@@ -934,7 +939,7 @@ function bindAdminActions() {
     try {
       if (event.target.closest(".js-admin-mode-toggle")) {
         state.editMode = !state.editMode;
-        localStorage.setItem("c2gno.admin.editMode", state.editMode ? "true" : "false");
+        localStore.setItem("c2gno.admin.editMode", state.editMode ? "true" : "false");
         applyPreferences();
         return;
       } else if (event.target.closest(".js-admin-logout")) {
@@ -1065,7 +1070,7 @@ async function loadExhibition() {
 }
 
 async function init() {
-  state.lang = localStorage.getItem("c2gno.lang") || "ko";
+  state.lang = localStore.getItem("c2gno.lang") || "ko";
   applyPreferences();
   bindAdminActions();
   await verifyAdminSession();
