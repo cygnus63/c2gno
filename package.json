@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "@c2gno portfolioProject",
   "scripts": {
-    "test": "node --test qa/*.test.cjs"
+    "test": "pytest backend/tests"
   },
   "repository": {
     "type": "git",

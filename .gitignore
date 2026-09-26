@@ -16,3 +16,10 @@ storage/derived/
 backend/storage_temp/
 storage/
 c2gno_browser_test_report.md
+qa/
+QA_RELEASE_PLAN.md
+cities_100k.json
+test_*.py
+test_*.html
+fetch_cities.py
+group_cities.py
