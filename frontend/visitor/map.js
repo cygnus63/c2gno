@@ -130,15 +130,17 @@ class WorldMap {
   }
 
   async init() {
-    if (!this.stage || !this.viewport || typeof d3 === "undefined") return;
+    if (!this.stage || !this.viewport) return;
 
-    this.setupSVG();
-    this.setupZoom();
-    this.bindControls();
-    this.bindTooltipHover();
+    if (typeof d3 !== "undefined") {
+      this.setupSVG();
+      this.setupZoom();
+      this.bindControls();
+      this.bindTooltipHover();
+    }
 
     await this.fetchExhibitions();
-    await this.loadWorldGeo();
+    if (typeof d3 !== "undefined") await this.loadWorldGeo();
   }
 
   setupSVG() {
@@ -243,7 +245,7 @@ class WorldMap {
 
   renderExhibitionLinks(exhibitions) {
     const list = document.getElementById('map-exhibition-links');
-    if (isTouchDevice()) { list.innerHTML = ''; return; } // Hide exhibition list on mobile
+    if (!list) return;
     const seen = new Set();
     list.replaceChildren();
     for (const exhibition of exhibitions) {
@@ -847,6 +849,7 @@ class WorldMap {
   }
 
   coverPhotoFor(exhibition) {
+    if (exhibition.cover_photo) return exhibition.cover_photo;
     const photos = exhibition.photos || [];
     return photos.find((photo) => photo.id === exhibition.cover_photo_id) || photos[0] || null;
   }

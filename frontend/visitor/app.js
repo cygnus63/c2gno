@@ -357,6 +357,7 @@ function locationForExhibition(exhibition) {
 }
 
 function photoForExhibition(exhibition) {
+  if (exhibition.cover_photo) return exhibition.cover_photo;
   // 커버 사진(별표 지정)이 있으면 그것을 썸네일로 사용합니다.
   if (exhibition.cover_photo_id) {
     const cover = (exhibition.photos || []).find(p => p.id === exhibition.cover_photo_id);

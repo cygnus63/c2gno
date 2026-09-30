@@ -82,6 +82,9 @@ def init_db() -> None:
     ]
     try:
         with engine.begin() as conn:
+            # create_all does not add indexes to tables that already exist.
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_photos_webp_path ON photos (webp_path)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_photos_thumb_path ON photos (thumb_path)"))
             for col_def in columns_to_add:
                 col_name = col_def.split()[0]
                 try:

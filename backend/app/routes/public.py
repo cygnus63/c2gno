@@ -3,12 +3,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from ..config import get_settings
 from ..database import db_context, get_db
 from ..models import Exhibition, ExhibitionStatus, Photo, ProcessingStatus
-from ..schemas import ExhibitionRead, FeedResponse, OgResponse
+from ..schemas import ExhibitionRead, ExhibitionSummaryRead, FeedResponse, OgResponse
 from ..services import serialize_exhibition, serialize_photo
 from ..storage import media_url
 from ..limiter import limiter
@@ -105,30 +106,64 @@ def ended_feed(
     return FeedResponse(items=items, next_cursor=next_cursor)
 
 
-@router.get("/exhibitions/active", response_model=list[ExhibitionRead])
+def _exhibition_summaries(db: Session, active_only: bool) -> list[dict]:
+    cover = aliased(Photo)
+    query = db.query(Exhibition, cover).outerjoin(
+        cover,
+        and_(
+            cover.id == Exhibition.cover_photo_id,
+            cover.exhibition_id == Exhibition.id,
+            or_(cover.thumb_path.is_not(None), cover.webp_path.is_not(None)),
+        ),
+    )
+    if active_only:
+        query = query.filter(Exhibition.status == ExhibitionStatus.ACTIVE)
+    else:
+        query = query.filter(Exhibition.status != ExhibitionStatus.HIDDEN)
+    rows = query.order_by(Exhibition.sort_order.desc(), Exhibition.created_at.desc()).all()
+
+    covers = {exhibition.id: photo for exhibition, photo in rows if photo is not None}
+    missing_ids = [exhibition.id for exhibition, photo in rows if photo is None]
+    if missing_ids:
+        ranked = (
+            select(
+                Photo.id.label("photo_id"),
+                func.row_number().over(
+                    partition_by=Photo.exhibition_id,
+                    order_by=(func.coalesce(Photo.sort_key, Photo.id), Photo.id),
+                ).label("position"),
+            )
+            .where(
+                Photo.exhibition_id.in_(missing_ids),
+                or_(Photo.thumb_path.is_not(None), Photo.webp_path.is_not(None)),
+            )
+            .subquery()
+        )
+        fallback_photos = (
+            db.query(Photo)
+            .join(ranked, Photo.id == ranked.c.photo_id)
+            .filter(ranked.c.position == 1)
+            .all()
+        )
+        covers.update({photo.exhibition_id: photo for photo in fallback_photos})
+
+    return [
+        {**serialize_exhibition(exhibition, include_photos=False),
+         "cover_photo": serialize_photo(covers[exhibition.id]) if exhibition.id in covers else None}
+        for exhibition, _ in rows
+    ]
+
+
+@router.get("/exhibitions/active", response_model=list[ExhibitionSummaryRead])
 @limiter.limit("60/minute")
 def active_exhibitions(request: Request, db: Session = Depends(get_db)):
-    exhibitions = (
-        db.query(Exhibition)
-        .options(selectinload(Exhibition.photos))
-        .filter(Exhibition.status == ExhibitionStatus.ACTIVE)
-        .order_by(Exhibition.sort_order.desc(), Exhibition.created_at.desc())
-        .all()
-    )
-    return [serialize_exhibition(exhibition) for exhibition in exhibitions]
+    return _exhibition_summaries(db, active_only=True)
 
 
-@router.get("/exhibitions", response_model=list[ExhibitionRead])
+@router.get("/exhibitions", response_model=list[ExhibitionSummaryRead])
 @limiter.limit("60/minute")
 def public_exhibitions(request: Request, db: Session = Depends(get_db)):
-    exhibitions = (
-        db.query(Exhibition)
-        .options(selectinload(Exhibition.photos))
-        .filter(Exhibition.status != ExhibitionStatus.HIDDEN)
-        .order_by(Exhibition.sort_order.desc(), Exhibition.created_at.desc())
-        .all()
-    )
-    return [serialize_exhibition(exhibition) for exhibition in exhibitions]
+    return _exhibition_summaries(db, active_only=False)
 
 
 def _get_public_exhibition(db: Session, slug: str) -> Exhibition:

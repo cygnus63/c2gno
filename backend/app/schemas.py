@@ -164,6 +164,11 @@ class ExhibitionRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ExhibitionSummaryRead(ExhibitionRead):
+    # List views receive a representative image; full photos are on the detail endpoint.
+    cover_photo: PhotoRead | None = None
+
+
 class FeedItem(BaseModel):
     exhibition_slug: str
     exhibition_title_ko: str

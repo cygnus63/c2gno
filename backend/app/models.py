@@ -116,8 +116,8 @@ class Photo(Base):
     aperture: Mapped[float | None] = mapped_column(Float, nullable=True)
     shutter_speed: Mapped[str | None] = mapped_column(String(64), nullable=True)
     iso: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    webp_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    thumb_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    webp_path: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    thumb_path: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     processing_status: Mapped[ProcessingStatus] = mapped_column(
         Enum(ProcessingStatus),
         default=ProcessingStatus.PENDING,

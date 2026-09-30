@@ -228,9 +228,8 @@ def serve_derived_media(
 
     path_val = f"derived/{folder}/{filename}"
 
-    photo = db.query(Photo).filter(
-        (Photo.webp_path == path_val) | (Photo.thumb_path == path_val)
-    ).first()
+    media_column = Photo.webp_path if folder == "webp" else Photo.thumb_path
+    photo = db.query(Photo).filter(media_column == path_val).first()
 
     if photo and photo.exhibition:
         if photo.exhibition.status == ExhibitionStatus.HIDDEN:
