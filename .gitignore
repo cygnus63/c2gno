@@ -23,3 +23,5 @@ test_*.py
 test_*.html
 fetch_cities.py
 group_cities.py
+backend/tests/
+tests/
