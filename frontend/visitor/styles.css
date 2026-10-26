@@ -609,34 +609,37 @@ body[data-slug] .section-heading {
   text-shadow: 0 2px 12px rgba(0,0,0,0.4);
 }
 
-/* Make site header transparent over hero image */
-body[data-page="exhibition"]:not(.header-scrolled) .site-header {
+/* Keep the hero header transparent until the mobile menu opens. */
+body[data-page="exhibition"]:not(.header-scrolled):not(.nav-open) .site-header {
   background: transparent !important;
   border-bottom-color: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-body[data-page="exhibition"]:not(.header-scrolled) .site-nav a {
-  color: rgba(255, 255, 255, 0.85);
-  text-shadow: 0 2px 8px rgba(0,0,0,0.5);
+/* White hero links belong to the desktop navigation, not the mobile drawer. */
+@media (min-width: 769px) {
+  body[data-page="exhibition"]:not(.header-scrolled):not(.nav-open) .site-nav a {
+    color: rgba(255, 255, 255, 0.85);
+    text-shadow: 0 2px 8px rgba(0,0,0,0.5);
+  }
+
+  body[data-page="exhibition"]:not(.header-scrolled):not(.nav-open) .site-nav a:hover,
+  body[data-page="exhibition"]:not(.header-scrolled):not(.nav-open) .site-nav a[aria-current="page"] {
+    color: #fff;
+  }
 }
 
-body[data-page="exhibition"]:not(.header-scrolled) .site-nav a:hover,
-body[data-page="exhibition"]:not(.header-scrolled) .site-nav a[aria-current="page"] {
-  color: #fff;
-}
-
-body[data-page="exhibition"]:not(.header-scrolled) .hamburger-bar {
+body[data-page="exhibition"]:not(.header-scrolled):not(.nav-open) .hamburger-bar {
   background: #fff;
   box-shadow: 0 1px 4px rgba(0,0,0,0.5);
 }
 
-body[data-page="exhibition"]:not(.header-scrolled) .logo-dark {
+body[data-page="exhibition"]:not(.header-scrolled):not(.nav-open) .logo-dark {
   display: block !important;
 }
 
-body[data-page="exhibition"]:not(.header-scrolled) .logo-light {
+body[data-page="exhibition"]:not(.header-scrolled):not(.nav-open) .logo-light {
   display: none !important;
 }
 
@@ -1238,25 +1241,6 @@ body:not([data-admin-edit="true"]) .admin-inline-actions {
   visibility: hidden;
   opacity: 0; 
   pointer-events: none;
-}
-
-/* ── Lightbox Image Navigation Animations ───────────────── */
-@keyframes lightboxFadeNext {
-  from { opacity: 0; transform: translateX(15px) scale(0.96); }
-  to   { opacity: 1; transform: translateX(0) scale(1); }
-}
-
-@keyframes lightboxFadePrev {
-  from { opacity: 0; transform: translateX(-15px) scale(0.96); }
-  to   { opacity: 1; transform: translateX(0) scale(1); }
-}
-
-.lightbox-animate-next {
-  animation: lightboxFadeNext 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards !important;
-}
-
-.lightbox-animate-prev {
-  animation: lightboxFadePrev 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards !important;
 }
 
 .lightbox img {
@@ -3218,4 +3202,7 @@ html.page-transition-fallback body[data-page="exhibition"] main { animation: non
 @media (max-width: 768px) {
   .map-exhibition-list ul { grid-template-columns: minmax(0, 1fr); }
 }
+/* SVG outlines surround the whole MultiPolygon bounding box and scale with
+   map zoom. Use the non-scaling country stroke for keyboard focus instead. */
+.country-path:focus { outline: none; }
 .country-path:focus-visible { stroke: var(--ink); stroke-width: 2; }

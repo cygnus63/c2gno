@@ -24,8 +24,6 @@ def ended_feed(
     limit: int = Query(default=12, ge=1, le=40),
     db: Session = Depends(get_db),
 ):
-    from sqlalchemy import or_, and_
-
     query = (
         db.query(Photo, Exhibition)
         .join(Exhibition, Photo.exhibition_id == Exhibition.id)
@@ -280,7 +278,7 @@ def render_exhibition_html(slug: str, request: Request) -> HTMLResponse:
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     {image_tag}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-    <link rel="stylesheet" href="/styles.css?v=20260924notch" />
+    <link rel="stylesheet" href="/styles.css?v=20261005" />
     <script data-cfasync="false" src="/transitions.js?v=20260924notch"></script>
   </head>
   <body data-page="exhibition" data-slug="{html_slug}" data-ga4="{settings.ga4_measurement_id}">
@@ -297,7 +295,7 @@ def render_exhibition_html(slug: str, request: Request) -> HTMLResponse:
         <a class="recovery-link" href="/exhibition.html">전시 목록 / All exhibitions</a>
       </main>
     </div>
-    <script data-cfasync="false" type="module" src="/exhibition.js?v=20260927copy"></script>
+    <script data-cfasync="false" type="module" src="/exhibition.js?v=20261005"></script>
   </body>
 </html>"""
     return HTMLResponse(

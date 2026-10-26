@@ -1,4 +1,4 @@
-import { localStore, sessionStore } from "./storage.js?v=20260927";
+import { localStore } from "./storage.js?v=20260927";
 import { revealExhibition } from "./exhibition-entry.js?v=20260924visible";
 import { setMasonrySpan, flushMasonry, imageDimensions } from "./masonry.js?v=20260921c";
 import { clearReveals } from "./reveal.js?v=20260921c";
@@ -91,58 +91,6 @@ const t = {
 const i18n = () => t[state.lang] || t.ko;
 
 const statusLabel = (s) => s === "ACTIVE" ? i18n().statusActive : s === "ENDED" ? i18n().statusEnded : s === "HIDDEN" ? i18n().statusHidden : s;
-
-const GRADIENTS = [
-  ["#0f0c29", "#302b63", "#24243e"],
-  ["#1a1a2e", "#16213e", "#0f3460"],
-  ["#2d1b69", "#11998e", "#38ef7d"],
-  ["#0f2027", "#203a43", "#2c5364"],
-  ["#232526", "#414345", "#6e6e6e"],
-  ["#1c1c1c", "#3d3d3d", "#5a5a5a"],
-  ["#0d0d0d", "#1a1a1a", "#4a4a4a"],
-  ["#141414", "#2e2e2e", "#888888"],
-  ["#0a0a0a", "#1e1e1e", "#3c3c3c"],
-  ["#111111", "#292929", "#555555"],
-  ["#080808", "#181818", "#404040"],
-  ["#0c0c0c", "#222222", "#484848"],
-  ["#050505", "#151515", "#383838"],
-  ["#0e0e0e", "#1f1f1f", "#424242"],
-  ["#090909", "#1c1c1c", "#3a3a3a"],
-];
-
-let _gradientIndex = 0;
-function placeholderImage(label, width = 900, height = 1200) {
-  const palette = GRADIENTS[_gradientIndex % GRADIENTS.length];
-  _gradientIndex++;
-  const [c1, c2, c3] = palette;
-  const isPortrait = height > width;
-  const textY = isPortrait ? "52%" : "50%";
-  const fontSize = Math.max(28, Math.round(Math.min(width, height) * 0.048));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">
-    <defs>
-      <linearGradient id="g${_gradientIndex}" x1="0" x2="1" y1="0" y2="1">
-        <stop offset="0%" stop-color="${c1}" />
-        <stop offset="50%" stop-color="${c2}" />
-        <stop offset="100%" stop-color="${c3}" />
-      </linearGradient>
-      <filter id="noise"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feBlend in="SourceGraphic" mode="multiply" result="blend"/><feComposite in="blend" in2="SourceGraphic" operator="in"/></filter>
-    </defs>
-    <rect width="100%" height="100%" fill="url(#g${_gradientIndex})" />
-    <rect width="100%" height="100%" fill="rgba(0,0,0,0.18)" filter="url(#noise)" />
-    <text x="50%" y="${textY}" fill="rgba(255,255,255,0.82)" font-size="${fontSize}" text-anchor="middle" dominant-baseline="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" letter-spacing="0.04em">${label}</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-const mockPhotoSpecs = [];
-
-function mockFeedItems() {
-  return [];
-}
-
-function mockExhibitions() {
-  return [];
-}
 
 let lastScrollY = 0;
 
@@ -484,7 +432,7 @@ function bindPageActions() {
   let photoButtons = [];
   let currentPhotoIndex = 0;
 
-  function openLightboxAt(index, direction) {
+  function openLightboxAt(index) {
     const btn = photoButtons[index];
     if (!btn) return;
     currentPhotoIndex = index;
@@ -543,10 +491,10 @@ function bindPageActions() {
     if (event.target === lightbox) closeLightbox();
   });
   qs("#lightbox-prev")?.addEventListener("click", () => {
-    if (currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1, 'prev');
+    if (currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1);
   });
   qs("#lightbox-next")?.addEventListener("click", () => {
-    if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
+    if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1);
   });
   if (window._exhibitionKeydownHandler) {
     document.removeEventListener("keydown", window._exhibitionKeydownHandler);
@@ -559,11 +507,11 @@ function bindPageActions() {
     if (event.key === "Escape") closeLightbox();
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      if (currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1, 'prev');
+      if (currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1);
     }
     if (event.key === "ArrowRight") {
       event.preventDefault();
-      if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
+      if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1);
     }
   };
   document.addEventListener("keydown", window._exhibitionKeydownHandler);
@@ -656,9 +604,9 @@ function bindPageActions() {
 
         if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
           if (diffX > 0 && currentPhotoIndex > 0) {
-            openLightboxAt(currentPhotoIndex - 1, 'prev');
+            openLightboxAt(currentPhotoIndex - 1);
           } else if (diffX < 0 && currentPhotoIndex < photoButtons.length - 1) {
-            openLightboxAt(currentPhotoIndex + 1, 'next');
+            openLightboxAt(currentPhotoIndex + 1);
           }
         }
       }

@@ -20,18 +20,9 @@ async function getCitiesData(iso2) {
 localStore.removeItem("c2gno.admin.token");
 const copy = {
   ko: {
-    heroTitle: "Capture Moments, Treasure Memories",
-    heroBody: "빛이 스치는 순간과 오래 남을 기억을 사진으로 남깁니다.",
-    spotlightTitle: "랜덤하게 흘러가는 장면들",
-    galleryTitle: "업로드한 모든 사진",
-    galleryCopy: "SQLite 정렬 순서를 기반으로 사진만 보여줍니다.",
     endedTitle: "전체 사진",
     exhibitionPageTitle: "전체 전시",
     exhibitionPageCopy: "",
-    exhibitionListTitle: "전시 목록",
-    aboutTitle: "SUNGHOON KIM",
-    aboutBody1: "기억은 사라지고 장면은 흐려집니다. 그래서 사진으로 순간을 붙잡고, 오래 남을 감각을 기록합니다.",
-    aboutBody2: "영원한 기억은 없습니다. 그래서 기록이 필요합니다.",
     loading: "더 불러오는 중...",
     exhibitionFallback: "공개된 전시가 아직 없습니다.",
     lightboxLink: "전시 보기",
@@ -80,18 +71,9 @@ const copy = {
     uploadWithoutExhibition: "— 전시 없이 업로드 —",
   },
   en: {
-    heroTitle: "Capture Moments, Treasure Memories",
-    heroBody: "Hold fleeting moments and turn them into memories that stay.",
-    spotlightTitle: "Drifting previews from the gallery",
-    galleryTitle: "All uploaded photographs",
-    galleryCopy: "Only photographs are shown, ordered by values stored in SQLite.",
     endedTitle: "All Photos",
     exhibitionPageTitle: "All Exhibitions",
     exhibitionPageCopy: "",
-    exhibitionListTitle: "Exhibitions",
-    aboutTitle: "SUNGHOON KIM",
-    aboutBody1: "Memories fade and scenes soften. Photography is how I hold onto a moment and preserve what it felt like.",
-    aboutBody2: "There are no eternal memories,<br>so we need to record them.",
     loading: "Loading more...",
     exhibitionFallback: "No public exhibitions yet.",
     lightboxLink: "View Exhibition",
@@ -164,10 +146,6 @@ function qs(selector) {
   return document.querySelector(selector);
 }
 
-function qsa(selector) {
-  return [...document.querySelectorAll(selector)];
-}
-
 function setText(selector, value) {
   const node = qs(selector);
   if (node) node.textContent = value;
@@ -232,13 +210,9 @@ function applyPreferences() {
   localStore.setItem("c2gno.lang", state.lang);
   const t = currentCopy();
 
-  setText("#spotlight-title", t.spotlightTitle);
-  setText("#gallery-title", t.galleryTitle);
-  setText("#gallery-copy", t.galleryCopy);
   setText("#ended-title", t.endedTitle);
   setText("#exhibition-page-title", t.exhibitionPageTitle);
   setText("#exhibition-page-copy", t.exhibitionPageCopy);
-  setText("#exhibition-list-title", t.exhibitionListTitle);
   setText("#feed-sentinel", state.exhausted ? "" : t.loading);
 
   // Show/hide admin edit buttons
@@ -507,7 +481,7 @@ function renderCarousel(items) {
   const cards = track.querySelectorAll('.carousel-card');
   cards.forEach((card, idx) => {
     card.addEventListener('click', () => {
-      openLightbox(doubled[idx], null, { hideArrows: true });
+      openLightbox(doubled[idx], { hideArrows: true });
     });
   });
 
@@ -553,7 +527,7 @@ function updateLightboxNav() {
   }
 }
 
-function openLightbox(item, direction, options = {}) {
+function openLightbox(item, options = {}) {
   const lightbox = qs("#lightbox");
   const image = qs("#lightbox-image");
   const meta = qs("#lightbox-meta");
@@ -1373,7 +1347,7 @@ function setupGlobalActions() {
     const currentSrc = img?.src || "";
     // img.src is absolute URL; webp_url may be relative — compare by suffix
     const idx = state.feedItems.findIndex((i) => currentSrc.endsWith(i.photo.webp_url));
-    if (idx > 0) openLightbox(state.feedItems[idx - 1], 'prev');
+    if (idx > 0) openLightbox(state.feedItems[idx - 1]);
   });
   qs("#lightbox-next")?.addEventListener("click", async () => {
     if (qs("#lightbox")?.classList.contains("lightbox-no-nav")) return;
@@ -1386,7 +1360,7 @@ function setupGlobalActions() {
       idx = state.feedItems.findIndex((i) => currentSrc.endsWith(i.photo.webp_url));
     }
     if (idx >= 0 && idx < state.feedItems.length - 1) {
-      openLightbox(state.feedItems[idx + 1], 'next');
+      openLightbox(state.feedItems[idx + 1]);
     } else {
       updateLightboxNav();
     }

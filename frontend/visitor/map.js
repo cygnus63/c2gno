@@ -1,5 +1,5 @@
-import { localStore, sessionStore } from "./storage.js?v=20260927";
-import "./app.js?v=20260927copy";
+import { localStore } from "./storage.js?v=20260927";
+import "./app.js?v=20261005";
 import { COUNTRY_DATA } from "./countries.js?v=20260914";
 import { showNotice } from "./status.js";
 
@@ -397,7 +397,7 @@ class WorldMap {
 
   zoomToCountry(feature) {
     const countryId = countryIdFromFeature(feature);
-    const bounds = this.pathGen.bounds(feature);
+    const bounds = this.pathGen.bounds(this.countryFocusGeometry(feature));
 
     if (!countryId || !this.hasFiniteBounds(bounds)) return;
 
@@ -437,6 +437,45 @@ class WorldMap {
 
   hasFiniteBounds(bounds) {
     return bounds.flat().every((value) => Number.isFinite(value));
+  }
+
+  countryFocusGeometry(feature) {
+    if (feature.geometry?.type !== "MultiPolygon") return feature;
+
+    const parts = feature.geometry.coordinates.map((coordinates) => ({
+      type: "Polygon", coordinates,
+    }));
+    if (!parts.length) return feature;
+
+    const mainland = parts.reduce((largest, part) =>
+      this.pathGen.area(part) > this.pathGen.area(largest) ? part : largest
+    );
+    const bounds = this.pathGen.bounds(mainland);
+    if (!this.hasFiniteBounds(bounds)) return feature;
+
+    const [[x0, y0], [x1, y1]] = bounds;
+    // Keep nearby islands (e.g. Corsica), but don't fit distant overseas
+    // territories (e.g. French Guiana) into the mainland's zoom extent.
+    const padding = Math.max(x1 - x0, y1 - y0);
+    const nearby = [mainland];
+    const remaining = new Set(parts.filter((part) => part !== mainland));
+    const partBounds = new Map(parts.map((part) => [part, this.pathGen.bounds(part)]));
+    // Follow neighboring islands as well, so archipelagos remain together.
+    for (let index = 0; index < nearby.length; index += 1) {
+      const [[left, top], [right, bottom]] = partBounds.get(nearby[index]);
+      for (const part of remaining) {
+        const candidateBounds = partBounds.get(part);
+        if (!this.hasFiniteBounds(candidateBounds)) continue;
+        const [[cx0, cy0], [cx1, cy1]] = candidateBounds;
+        if (cx1 >= left - padding && cx0 <= right + padding &&
+            cy1 >= top - padding && cy0 <= bottom + padding) {
+          nearby.push(part);
+          remaining.delete(part);
+        }
+      }
+    }
+
+    return { type: "MultiPolygon", coordinates: nearby.map((part) => part.coordinates) };
   }
 
   hideSelectedCountry(countryId) {

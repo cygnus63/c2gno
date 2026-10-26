@@ -59,6 +59,38 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png"}
 
 
+LOCATION_FIELDS = ("country_id", "city_ko", "city_en", "latitude", "longitude")
+
+
+def _location_values(source: Exhibition | ExhibitionLocation | None) -> dict:
+    return {field: getattr(source, field, None) for field in LOCATION_FIELDS}
+
+
+async def _build_locations(locations_data: list[dict]) -> list[ExhibitionLocation]:
+    locations = []
+    for index, data in enumerate(locations_data):
+        if data.get("city_en") and not data.get("city_ko"):
+            ko_name = await get_korean_city_name(data["city_en"])
+            if ko_name:
+                data["city_ko"] = ko_name
+        locations.append(ExhibitionLocation(**{**data, "sort_order": index}))
+    return locations
+
+
+def _set_primary_location(exhibition: Exhibition, location: ExhibitionLocation | None) -> None:
+    for field, value in _location_values(location).items():
+        setattr(exhibition, field, value)
+
+
+def _sync_legacy_location(exhibition: Exhibition) -> None:
+    """Keep the first location consistent with the legacy scalar API fields."""
+    if exhibition.locations:
+        for field, value in _location_values(exhibition).items():
+            setattr(exhibition.locations[0], field, value)
+    elif exhibition.country_id or exhibition.city_en or exhibition.city_ko:
+        exhibition.locations = [ExhibitionLocation(**_location_values(exhibition), sort_order=0)]
+
+
 def _cookie_secure() -> bool:
     return get_settings().environment != "development"
 
@@ -77,6 +109,28 @@ def _validate_image_uploads(files: list[UploadFile]) -> None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported file type: {label}")
         if file.size is not None and file.size > 20 * 1024 * 1024:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File size exceeds 20MB")
+
+
+async def _photo_files_from_request(request: Request) -> list[UploadFile]:
+    try:
+        form = await request.form()
+        upload_list = [v for k in form for v in form.getlist(k) if hasattr(v, "filename") and hasattr(v, "read")]
+    except Exception:
+        form = {}
+        upload_list = []
+
+    if not upload_list:
+        headers_info = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "content-length")}
+        try:
+            form_info = {k: [str(v) for v in form.getlist(k)] for k in form}
+        except Exception:
+            form_info = "Could not parse form data"
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"No photo files found in request. [Headers: {headers_info}] [Form Keys: {form_info}]",
+        )
+
+    return upload_list
 
 
 async def _queue_photo_uploads(
@@ -218,20 +272,9 @@ async def create_exhibition(
         max_order = db.query(func.coalesce(func.max(Exhibition.sort_order), 0)).scalar()
         data["sort_order"] = max_order + 1
 
-    loc_objs = []
-    if locations_data:
-        for idx, loc in enumerate(locations_data):
-            if loc.get("city_en") and not loc.get("city_ko"):
-                ko_name = await get_korean_city_name(loc["city_en"])
-                if ko_name:
-                    loc["city_ko"] = ko_name
-            loc["sort_order"] = idx
-            loc_objs.append(ExhibitionLocation(**loc))
-        data["country_id"] = loc_objs[0].country_id
-        data["city_ko"] = loc_objs[0].city_ko
-        data["city_en"] = loc_objs[0].city_en
-        data["latitude"] = loc_objs[0].latitude
-        data["longitude"] = loc_objs[0].longitude
+    loc_objs = await _build_locations(locations_data or [])
+    if loc_objs:
+        data.update(_location_values(loc_objs[0]))
     elif data.get("city_en") and not data.get("city_ko"):
         ko_name = await get_korean_city_name(data["city_en"])
         if ko_name:
@@ -240,15 +283,8 @@ async def create_exhibition(
     exhibition = Exhibition(**data)
     if loc_objs:
         exhibition.locations = loc_objs
-    elif data.get("country_id") or data.get("city_en") or data.get("city_ko"):
-        exhibition.locations = [ExhibitionLocation(
-            country_id=data.get("country_id"),
-            city_ko=data.get("city_ko"),
-            city_en=data.get("city_en"),
-            latitude=data.get("latitude"),
-            longitude=data.get("longitude"),
-            sort_order=0,
-        )]
+    else:
+        _sync_legacy_location(exhibition)
 
     db.add(exhibition)
     try:
@@ -328,47 +364,14 @@ async def update_exhibition(
 
     if locations_data is not None:
         exhibition.locations.clear()
-        new_locs = []
-        for idx, loc in enumerate(locations_data):
-            if loc.get("city_en") and not loc.get("city_ko"):
-                ko_name = await get_korean_city_name(loc["city_en"])
-                if ko_name:
-                    loc["city_ko"] = ko_name
-            loc["sort_order"] = idx
-            new_locs.append(ExhibitionLocation(**loc))
-        exhibition.locations = new_locs
-        if new_locs:
-            exhibition.country_id = new_locs[0].country_id
-            exhibition.city_ko = new_locs[0].city_ko
-            exhibition.city_en = new_locs[0].city_en
-            exhibition.latitude = new_locs[0].latitude
-            exhibition.longitude = new_locs[0].longitude
-        else:
-            exhibition.country_id = None
-            exhibition.city_ko = None
-            exhibition.city_en = None
-            exhibition.latitude = None
-            exhibition.longitude = None
-    elif "city_en" in dump or "city_ko" in dump or "country_id" in dump or "latitude" in dump or "longitude" in dump:
+        exhibition.locations = await _build_locations(locations_data)
+        _set_primary_location(exhibition, exhibition.locations[0] if exhibition.locations else None)
+    elif any(field in dump for field in LOCATION_FIELDS):
         if exhibition.city_en and not exhibition.city_ko and ("city_en" in dump or "city_ko" in dump):
             ko_name = await get_korean_city_name(exhibition.city_en)
             if ko_name:
                 exhibition.city_ko = ko_name
-        if exhibition.locations:
-            exhibition.locations[0].country_id = exhibition.country_id
-            exhibition.locations[0].city_ko = exhibition.city_ko
-            exhibition.locations[0].city_en = exhibition.city_en
-            exhibition.locations[0].latitude = exhibition.latitude
-            exhibition.locations[0].longitude = exhibition.longitude
-        elif exhibition.country_id or exhibition.city_en or exhibition.city_ko:
-            exhibition.locations = [ExhibitionLocation(
-                country_id=exhibition.country_id,
-                city_ko=exhibition.city_ko,
-                city_en=exhibition.city_en,
-                latitude=exhibition.latitude,
-                longitude=exhibition.longitude,
-                sort_order=0,
-            )]
+        _sync_legacy_location(exhibition)
 
     if previous_status != exhibition.status and exhibition.status != ExhibitionStatus.HIDDEN and exhibition.published_at is None:
         exhibition.published_at = datetime.now(UTC).replace(tzinfo=None)
@@ -458,23 +461,7 @@ async def upload_photo(
     if not exhibition:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
 
-    try:
-        form = await request.form()
-        upload_list = [v for k in form for v in form.getlist(k) if hasattr(v, "filename") and hasattr(v, "read")]
-    except Exception:
-        form = {}
-        upload_list = []
-
-    if not upload_list:
-        headers_info = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "content-length")}
-        try:
-            form_info = {k: [str(v) for v in form.getlist(k)] for k in form}
-        except Exception:
-            form_info = "Could not parse form data"
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"No photo files found in request. [Headers: {headers_info}] [Form Keys: {form_info}]",
-        )
+    upload_list = await _photo_files_from_request(request)
 
     return await _queue_photo_uploads(
         files=upload_list,
@@ -493,23 +480,7 @@ async def upload_photo_standalone(
     db: Session = Depends(get_db),
 ):
     """Upload photos without associating them to an exhibition (gallery-only photos)."""
-    try:
-        form = await request.form()
-        upload_list = [v for k in form for v in form.getlist(k) if hasattr(v, "filename") and hasattr(v, "read")]
-    except Exception:
-        form = {}
-        upload_list = []
-
-    if not upload_list:
-        headers_info = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "content-length")}
-        try:
-            form_info = {k: [str(v) for v in form.getlist(k)] for k in form}
-        except Exception:
-            form_info = "Could not parse form data"
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"No photo files found in request. [Headers: {headers_info}] [Form Keys: {form_info}]",
-        )
+    upload_list = await _photo_files_from_request(request)
 
     return await _queue_photo_uploads(
         files=upload_list,

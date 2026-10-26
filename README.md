@@ -113,8 +113,9 @@ this change; invalidate any managed CDN cache separately.
 
 ## Tests
 
-- Frontend regression checks: `npm test` (Node.js required; no npm dependencies).
-- Backend regression checks: `.venv/bin/python -m pytest backend/tests -q` after installing `backend/requirements.txt` in the virtual environment. These tests use temporary databases and storage.
+- Backend regression checks: `.venv/bin/python -m pytest backend/tests -q` after installing `backend/requirements.txt` in the virtual environment. `npm test` invokes the same backend tests through the `pytest` command on your PATH. These tests use temporary databases and storage.
+- Test sources and optional QA tools are currently excluded from Git; the commands above require the existing local test directory and are not available from a fresh clone.
+- Frontend syntax checks (Node.js required; no npm dependencies): `for file in frontend/admin/*.js frontend/visitor/*.js; do node --check --input-type=module < "$file" || exit; done`.
 - Shared country metadata lives in `frontend/visitor/countries.js`; the admin module re-exports it.
 - Optional UI smoke tests: install `pytest-playwright` and its Chromium browser
   in your QA environment, start `qa/serve.py`, then set

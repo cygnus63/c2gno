@@ -25,3 +25,24 @@ fetch_cities.py
 group_cities.py
 backend/tests/
 tests/
+
+# Database sidecars, local credentials, and private key material.
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+.aws/
+.ssh/
+.npmrc
+.pypirc
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+.maintenance.lock
+.restore-recovery-required

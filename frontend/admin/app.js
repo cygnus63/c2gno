@@ -1,5 +1,6 @@
-import { localStore, sessionStore } from "/assets/visitor/storage.js?v=20260927";
-import { fetchJson, hasAccessTokenCookieMarker } from "/assets/visitor/request.js?v=20260927";
+import { api, escapeHtml, showToast } from "./shared.js?v=20261003";
+import { localStore } from "/assets/visitor/storage.js?v=20260927";
+import { hasAccessTokenCookieMarker } from "/assets/visitor/request.js?v=20260927";
 import "/assets/visitor/dialogs.js";
 import { COUNTRY_DATA } from "./countries.js?v=20260910";
 
@@ -39,60 +40,6 @@ const createModalClose = document.querySelector("#create-modal-close");
 // Authentication is carried by the server-managed HttpOnly cookie.
 // Purge credentials left by older releases.
 localStore.removeItem("c2gno.admin.token");
-
-// ── API ───────────────────────────────────────────────────
-async function api(path, options = {}) {
-  const headers = new Headers(options.headers || {});
-  try {
-    return await fetchJson(path, { ...options, headers });
-  } catch (error) {
-    if (error.status === 401 && !path.endsWith('/auth/login')) {
-      if (!document.querySelector('#login-form')) window.location.replace('/admin/');
-    }
-    throw error;
-  }
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-// ── Toast notification ────────────────────────────────────
-let toastTimer = null;
-
-function showToast(message, type = "success") {
-  let toast = document.querySelector("#admin-toast");
-  if (!toast) {
-    toast = document.createElement("div");
-    toast.id = "admin-toast";
-    toast.setAttribute("role", "status");
-    toast.style.cssText = `
-      position:fixed; bottom:28px; left:50%; transform:translateX(-50%) translateY(12px);
-      z-index:9999; padding:12px 20px; border-radius:999px;
-      font-size:14px; font-weight:700; white-space:normal; max-width:calc(100vw - 32px); overflow-wrap:anywhere;
-      box-shadow:0 8px 24px rgba(0,0,0,0.14);
-      opacity:0; transition:opacity 0.22s ease, transform 0.22s ease;
-      pointer-events:none;
-    `;
-    document.body.appendChild(toast);
-  }
-  toast.textContent = message;
-  toast.style.background = type === "error" ? "#b91c1c" : "var(--primary-bg)";
-  toast.style.color = "var(--primary-fg)";
-  requestAnimationFrame(() => {
-    toast.style.opacity = "1";
-    toast.style.transform = "translateX(-50%) translateY(0)";
-  });
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toast.style.opacity = "0";
-    toast.style.transform = "translateX(-50%) translateY(12px)";
-  }, 2800);
-}
 
 function renderListState(container, message, { error = false, retry = null } = {}) {
   if (!container) return;
