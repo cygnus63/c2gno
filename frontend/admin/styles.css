@@ -1,5 +1,23 @@
 /* ============================================================
    c2gno — Admin Design System (Toss-inspired)
+   ============================================================
+   Section index (search for the "── <name>" markers; rule order is
+   significant — later sections override earlier ones, so append
+   rather than move):
+     Shell / fixed:   Tokens · Dark Mode · FOUC Prevention · Reset ·
+                      Layout · Admin Header / Topbar · Panel ·
+                      Auth Panel · Responsive · Tabs ·
+                      Floating Refresh Button
+     Components:      Section heading · Form · Buttons ·
+                      Status indicator · Admin Modal ·
+                      Admin Toolbar (Search & Filter)
+     Rendered content (markup built in app.js / settings.js):
+                      Exhibition list · Status chips ·
+                      Upload / Dropzone · Photo grid ·
+                      Create exhibition form card · Inbox grid ·
+                      Exhibition Row (Accordion)
+     Note: the toast (#admin-toast) is styled inline in lib/toast.js;
+           settings.js backup table rows use inline styles.
    ============================================================ */
 
 /* ── Tokens ─────────────────────────────────────────────── */

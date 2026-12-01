@@ -1,14 +1,13 @@
 import logging
 import httpx
-from sqlalchemy import select
-from .database import db_context
-from .models import SiteContent
-from .config import get_settings
+from ..core.database import db_context
+from ..core.config import get_settings
+from .site_content import get_content_row
 
 logger = logging.getLogger(__name__)
 
 def get_system_setting(db, key: str, default: str = "") -> str:
-    row = db.execute(select(SiteContent).where(SiteContent.key == key)).scalar_one_or_none()
+    row = get_content_row(db, key)
     return row.value_en if row else default
 
 async def send_telegram_message(text: str, message_type: str = None) -> None:

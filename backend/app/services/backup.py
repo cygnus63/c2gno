@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime
-import os
 import shutil
 import sqlite3
 import tarfile
@@ -10,7 +9,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from .config import get_settings
+from ..core.config import get_settings
 
 settings = get_settings()
 

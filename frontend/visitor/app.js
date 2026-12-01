@@ -1,4 +1,28 @@
-const ADMIN_TOKEN_KEY = "c2gno.admin.token";
+/*
+ * app.js — entry script for index.html (home), gallery.html, exhibition.html (list) and about.html.
+ * The page is selected by <body data-page="…">.
+ *
+ * Section index — frequently edited UI content:
+ *   - `copy` (ko/en copy dictionary) ........ top of file
+ *   - applyPreferences()   text bound to static HTML ids (#gallery-title …) + admin page actions
+ *   - renderExhibitions()  exhibition card markup (exhibition list page)
+ *   - renderCarousel() / renderFeed()  home carousel / gallery photo cards
+ *   - renderAdminDock(), exhibitionFormHtml(), uploadFormHtml(), openLoginModal()  admin UI markup
+ * Behaviour / fixed shell:
+ *   - setupIntro(), setupRevealHeader()  intro overlay, header hide-on-scroll
+ *   - ensureAdminShell(), open/closeAdminModal()  admin modal shell
+ *   - setupGlobalActions()  theme/lang toggles, lightbox, admin click/submit delegation
+ *   - init()  boot sequence + page-transition link handler
+ * Static page markup (header, nav, hero text) lives in the *.html files themselves.
+ * Shared helpers live in ./lib/*.js (qs, escapeHtml, requestJson, masonry, hamburger …).
+ * exhibition.js has a similar but NOT identical copy of several admin/lightbox functions — keep in sync manually.
+ */
+import { ADMIN_TOKEN_KEY, THEME_KEY, LANG_KEY } from "./lib/storage.js";
+import { qs } from "./lib/dom.js";
+import { escapeHtml } from "./lib/html.js";
+import { requestJson as requestJsonWithToken } from "./lib/http.js";
+import { photoForExhibition, setMasonrySpan, createMasonryObserver, createRevealObserver } from "./lib/media.js";
+import { setupHamburger, bindFooterLoginTrigger, bindUploadPreview } from "./lib/ui.js";
 
 const copy = {
   ko: {
@@ -82,8 +106,8 @@ const copy = {
 };
 
 const state = {
-  theme: localStorage.getItem("c2gno.theme") || "light",
-  lang: localStorage.getItem("c2gno.lang") || "ko",
+  theme: localStorage.getItem(THEME_KEY) || "light",
+  lang: localStorage.getItem(LANG_KEY) || "ko",
   cursor: null,
   exhausted: false,
   loading: false,
@@ -92,7 +116,6 @@ const state = {
   adminToken: localStorage.getItem(ADMIN_TOKEN_KEY) || "",
   adminIdentity: null,
   adminExhibitions: [],
-  adminExhibitions: [],
 };
 
 const page = document.body.dataset.page || "";
@@ -100,10 +123,6 @@ let lastScrollY = 0;
 
 // Prevent pinch-to-zoom on iOS devices
 document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
-
-function qs(selector) {
-  return document.querySelector(selector);
-}
 
 function qsa(selector) {
   return [...document.querySelectorAll(selector)];
@@ -114,65 +133,8 @@ function setText(selector, value) {
   if (node) node.textContent = value;
 }
 
-function escapeHtml(value) {
-  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
-
 function currentCopy() {
   return copy[state.lang];
-}
-
-// Rich gradient palettes for placeholder images
-const GRADIENTS = [
-  ["#0f0c29", "#302b63", "#24243e"],
-  ["#1a1a2e", "#16213e", "#0f3460"],
-  ["#2d1b69", "#11998e", "#38ef7d"],
-  ["#0f2027", "#203a43", "#2c5364"],
-  ["#232526", "#414345", "#6e6e6e"],
-  ["#1c1c1c", "#3d3d3d", "#5a5a5a"],
-  ["#0d0d0d", "#1a1a1a", "#4a4a4a"],
-  ["#141414", "#2e2e2e", "#888888"],
-  ["#0a0a0a", "#1e1e1e", "#3c3c3c"],
-  ["#111111", "#292929", "#555555"],
-  ["#080808", "#181818", "#404040"],
-  ["#0c0c0c", "#222222", "#484848"],
-  ["#050505", "#151515", "#383838"],
-  ["#0e0e0e", "#1f1f1f", "#424242"],
-  ["#090909", "#1c1c1c", "#3a3a3a"],
-];
-
-let _gradientIndex = 0;
-function placeholderImage(label, width = 900, height = 1200) {
-  const palette = GRADIENTS[_gradientIndex % GRADIENTS.length];
-  _gradientIndex++;
-  const [c1, c2, c3] = palette;
-  const isPortrait = height > width;
-  const textY = isPortrait ? "52%" : "50%";
-  const fontSize = Math.max(28, Math.round(Math.min(width, height) * 0.048));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">
-    <defs>
-      <linearGradient id="g${_gradientIndex}" x1="0" x2="1" y1="0" y2="1">
-        <stop offset="0%" stop-color="${c1}" />
-        <stop offset="50%" stop-color="${c2}" />
-        <stop offset="100%" stop-color="${c3}" />
-      </linearGradient>
-      <filter id="noise"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feBlend in="SourceGraphic" mode="multiply" result="blend"/><feComposite in="blend" in2="SourceGraphic" operator="in"/></filter>
-    </defs>
-    <rect width="100%" height="100%" fill="url(#g${_gradientIndex})" />
-    <rect width="100%" height="100%" fill="rgba(0,0,0,0.18)" filter="url(#noise)" />
-    <text x="50%" y="${textY}" fill="rgba(255,255,255,0.82)" font-size="${fontSize}" text-anchor="middle" dominant-baseline="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" letter-spacing="0.04em">${label}</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-const mockPhotoSpecs = [];
-
-function mockFeedItems() {
-  return [];
-}
-
-function mockExhibitions() {
-  return [];
 }
 
 function isStaticPreview() {
@@ -180,30 +142,9 @@ function isStaticPreview() {
   return window.location.protocol === "file:";
 }
 
-async function requestJson(path, options = {}) {
-  const headers = new Headers(options.headers || {});
-  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-  if (options.auth && state.adminToken) {
-    headers.set("Authorization", `Bearer ${state.adminToken}`);
-  }
-  const response = await fetch(path, {
-    ...options,
-    headers,
-  });
-  if (!response.ok) {
-    let detail = "Request failed";
-    try {
-      const payload = await response.json();
-      detail = payload.detail || detail;
-    } catch {
-      detail = response.statusText || detail;
-    }
-    throw new Error(detail);
-  }
-  if (response.status === 204) return null;
-  return response.json();
+// Thin wrapper: the shared helper takes the admin token explicitly (read at call time, as before).
+function requestJson(path, options = {}) {
+  return requestJsonWithToken(path, options, state.adminToken);
 }
 
 function track(name, params = {}) {
@@ -217,8 +158,8 @@ function applyPreferences() {
   document.documentElement.lang = state.lang;
   
   document.body.dataset.admin = state.adminIdentity ? "true" : "false";
-  localStorage.setItem("c2gno.theme", state.theme);
-  localStorage.setItem("c2gno.lang", state.lang);
+  localStorage.setItem(THEME_KEY, state.theme);
+  localStorage.setItem(LANG_KEY, state.lang);
   const t = currentCopy();
 
   setText("#spotlight-title", t.spotlightTitle);
@@ -303,16 +244,6 @@ function titleForExhibition(exhibition) {
 
 function bodyForExhibition(exhibition) {
   return state.lang === "ko" ? exhibition.description_ko : exhibition.description_en;
-}
-
-function photoForExhibition(exhibition) {
-  // 커버 사진(별표 지정)이 있으면 그것을 썸네일로 사용합니다.
-  if (exhibition.cover_photo_id) {
-    const cover = (exhibition.photos || []).find(p => p.id === exhibition.cover_photo_id);
-    if (cover && (cover.thumb_url || cover.webp_url)) return cover;
-  }
-  // 커버 사진이 없으면 첫 번째 사용 가능한 사진을 보여줍니다.
-  return (exhibition.photos || []).find((photo) => photo.thumb_url || photo.webp_url) || (exhibition.photos || [])[0] || null;
 }
 
 function buildExhibitionActions(exhibition) {
@@ -437,41 +368,9 @@ function openLightbox(item, direction) {
   track("open_lightbox", { exhibition_slug: item.exhibition_slug });
 }
 
-const masonryObserver = new ResizeObserver((entries) => {
-  for (const entry of entries) {
-    const card = entry.target.closest('.photo-item');
-    if (card) setMasonrySpan(card);
-  }
-});
+const masonryObserver = createMasonryObserver();
 
-const revealObserver = new IntersectionObserver((entries, observer) => {
-  entries.forEach((entry) => {
-    if (entry.isIntersecting) {
-      entry.target.classList.add("revealed");
-      observer.unobserve(entry.target);
-    }
-  });
-}, { threshold: 0.05, rootMargin: "0px 0px -20px 0px" });
-
-function setMasonrySpan(card) {
-  const grid = card.closest("#feed-grid");
-  if (!grid) return;
-  const rowHeight = 1; // grid-auto-rows: 1px
-  const gapStr = window.getComputedStyle(grid).columnGap;
-  const gap = gapStr === 'normal' ? 0 : (parseInt(gapStr, 10) || 16);
-  
-  // CRITICAL: Reset span to auto so the card expands to its natural height before measuring!
-  card.style.gridRowEnd = 'auto';
-  
-  // Measure natural height
-  const h = card.getBoundingClientRect().height;
-  const mbStr = window.getComputedStyle(card).marginBottom;
-  const mb = parseInt(mbStr, 10) || 0;
-  
-  // Calculate and apply required span
-  const span = Math.ceil((h + mb + gap) / rowHeight);
-  card.style.gridRowEnd = `span ${span}`;
-}
+const revealObserver = createRevealObserver();
 
 function resizeMasonryItems() {
   const grid = qs("#feed-grid");
@@ -867,21 +766,7 @@ async function openUploadModal(preselectedExhibitionId) {
     state.adminExhibitions = await requestJson("/api/admin/exhibitions", { auth: true }).catch(() => []);
   }
   openAdminModal("Upload Photos", uploadFormHtml(preselectedExhibitionId));
-  // File preview on selection
-  const input = document.getElementById("admin-upload-input");
-  const preview = document.getElementById("admin-upload-preview");
-  if (input && preview) {
-    input.addEventListener("change", () => {
-      preview.innerHTML = "";
-      [...input.files].forEach((file) => {
-        const url = URL.createObjectURL(file);
-        const img = document.createElement("img");
-        img.src = url;
-        img.alt = file.name;
-        preview.appendChild(img);
-      });
-    });
-  }
+  bindUploadPreview();
 }
 
 async function submitExhibitionForm(form) {
@@ -1000,50 +885,6 @@ function exhibitionById(exhibitionId) {
   return [...state.adminExhibitions, ...state.exhibitions].find((item) => item.id === Number(exhibitionId));
 }
 
-
-function setupHamburger() {
-  const btn = qs("#hamburger");
-  const nav = qs("#site-nav");
-  if (!btn || !nav) return;
-
-  function openMenu() {
-    document.body.classList.add("nav-open");
-    btn.setAttribute("aria-expanded", "true");
-    btn.setAttribute("aria-label", currentCopy().closeMenu);
-  }
-  function closeMenu() {
-    document.body.classList.remove("nav-open");
-    btn.setAttribute("aria-expanded", "false");
-    btn.setAttribute("aria-label", currentCopy().openMenu);
-  }
-  function toggleMenu() {
-    if (document.body.classList.contains("nav-open")) closeMenu();
-    else openMenu();
-  }
-
-  btn.addEventListener("click", toggleMenu);
-
-  // Close when a nav link is clicked
-  nav.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", closeMenu);
-  });
-
-  // Close on Escape key
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && document.body.classList.contains("nav-open")) closeMenu();
-  });
-
-  // Close when clicking outside nav/hamburger on overlay
-  document.addEventListener("click", (e) => {
-    if (
-      document.body.classList.contains("nav-open") &&
-      !e.target.closest("#site-nav") &&
-      !e.target.closest("#hamburger")
-    ) {
-      closeMenu();
-    }
-  });
-}
 
 function setupGlobalActions() {
   qs("#theme-toggle")?.addEventListener("click", () => {
@@ -1196,30 +1037,13 @@ function setupGlobalActions() {
     }
   });
 
-  let footerClickCount = 0;
-  let footerClickTimer = null;
-  const footerInner = qs(".footer-inner");
-  if (footerInner) {
-    footerInner.addEventListener("click", () => {
-      if (state.adminIdentity) return;
-      footerClickCount++;
-      clearTimeout(footerClickTimer);
-      if (footerClickCount >= 5) {
-        footerClickCount = 0;
-        openLoginModal();
-      } else {
-        footerClickTimer = setTimeout(() => {
-          footerClickCount = 0;
-        }, 500);
-      }
-    });
-  }
+  bindFooterLoginTrigger(() => state.adminIdentity, openLoginModal);
 }
 
 async function init() {
   applyPreferences();
   setupIntro();
-  setupHamburger();
+  setupHamburger(currentCopy);
   setupGlobalActions();
   setupRevealHeader();
   ensureAdminShell();

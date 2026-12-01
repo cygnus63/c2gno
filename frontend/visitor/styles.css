@@ -3,6 +3,17 @@
    Flat · Luxury · Spacious · Mobile-First
    ============================================================ */
 
+/* Section index (search for the "── Name" banner; rule ORDER matters — do not reorder):
+   Fixed shell ......... Tokens · Reset · Layout · Header · Nav links · Footer ·
+                         Bottom Controls · Theme Toggle · HAMBURGER MENU · Frosted Glass Nav
+   Page content ........ Intro Overlay · Home Hero · Carousel Section · Page Hero ·
+                         Exhibition Fullscreen Hero · Gallery Feed · Exhibition Detail Photo Grid ·
+                         Exhibition Grid · About Page · Lightbox
+   Admin UI ............ Upload Drop Zone · Admin Dock · Admin Modal · Admin Section Divider
+   Overrides (last) .... RESPONSIVE (≤1024 / ≤768) · Safe area · PREMIUM ENHANCEMENTS ·
+                         Custom Scrollbar · Page Transition Fade · Mobile Lightbox Nav
+   Shared JS helpers that set these classes live in the lib/ folder (e.g. .revealed, .nav-open). */
+
 /* ── Fonts ─────────────────────────────────────────────── */
 @import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css");
 /* Paperlogy: loaded via CDN <link> in HTML <head> */

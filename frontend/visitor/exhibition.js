@@ -1,9 +1,31 @@
-const ADMIN_TOKEN_KEY = "c2gno.admin.token";
+/*
+ * exhibition.js — entry script for the backend-rendered detail page /exhibitions/{slug}
+ * (loaded as <script type="module" src="/exhibition.js">; the whole page body is rendered here).
+ *
+ * Section index — frequently edited UI content:
+ *   - `t` (ko/en copy dictionary) ............ just below `state`
+ *   - exhibitionHtml()  page markup: header, hero, photo grid, footer, lightbox, admin modal shell
+ *   - buildPhotoCard()  single photo card markup
+ *   - exhibitionFormHtml() / uploadFormHtml() / openLoginModal()  admin modal forms
+ * Behaviour / fixed shell:
+ *   - bindPageActions()   lightbox, swipe, hidden footer login
+ *   - bindAdminActions()  admin click/submit delegation, upload XHR (handleUpload)
+ *   - loadExhibition() / init()  boot sequence
+ * Shared helpers live in ./lib/*.js (qs, escapeHtml, requestJson, masonry, hamburger …).
+ * app.js has a similar but NOT identical copy of several admin/lightbox functions — keep in sync manually.
+ */
+import { ADMIN_TOKEN_KEY, THEME_KEY, LANG_KEY } from "./lib/storage.js";
+import { qs } from "./lib/dom.js";
+import { escapeHtml } from "./lib/html.js";
+import { requestJson as requestJsonWithToken } from "./lib/http.js";
+import { photoForExhibition, setMasonrySpan, createMasonryObserver, createRevealObserver } from "./lib/media.js";
+import { setupHamburger, bindFooterLoginTrigger, bindUploadPreview } from "./lib/ui.js";
+
 const slug = document.body.dataset.slug;
 
 const state = {
-  theme: localStorage.getItem("c2gno.theme") || "light",
-  lang: localStorage.getItem("c2gno.lang") || "ko",
+  theme: localStorage.getItem(THEME_KEY) || "light",
+  lang: localStorage.getItem(LANG_KEY) || "ko",
   adminToken: localStorage.getItem(ADMIN_TOKEN_KEY) || "",
   adminIdentity: null,
   exhibition: null,
@@ -51,97 +73,19 @@ const i18n = () => t[state.lang] || t.ko;
 
 const statusLabel = (s) => s === "ACTIVE" ? i18n().statusActive : s === "ENDED" ? i18n().statusEnded : s === "HIDDEN" ? i18n().statusHidden : s;
 
-const GRADIENTS = [
-  ["#0f0c29", "#302b63", "#24243e"],
-  ["#1a1a2e", "#16213e", "#0f3460"],
-  ["#2d1b69", "#11998e", "#38ef7d"],
-  ["#0f2027", "#203a43", "#2c5364"],
-  ["#232526", "#414345", "#6e6e6e"],
-  ["#1c1c1c", "#3d3d3d", "#5a5a5a"],
-  ["#0d0d0d", "#1a1a1a", "#4a4a4a"],
-  ["#141414", "#2e2e2e", "#888888"],
-  ["#0a0a0a", "#1e1e1e", "#3c3c3c"],
-  ["#111111", "#292929", "#555555"],
-  ["#080808", "#181818", "#404040"],
-  ["#0c0c0c", "#222222", "#484848"],
-  ["#050505", "#151515", "#383838"],
-  ["#0e0e0e", "#1f1f1f", "#424242"],
-  ["#090909", "#1c1c1c", "#3a3a3a"],
-];
-
-let _gradientIndex = 0;
-function placeholderImage(label, width = 900, height = 1200) {
-  const palette = GRADIENTS[_gradientIndex % GRADIENTS.length];
-  _gradientIndex++;
-  const [c1, c2, c3] = palette;
-  const isPortrait = height > width;
-  const textY = isPortrait ? "52%" : "50%";
-  const fontSize = Math.max(28, Math.round(Math.min(width, height) * 0.048));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">
-    <defs>
-      <linearGradient id="g${_gradientIndex}" x1="0" x2="1" y1="0" y2="1">
-        <stop offset="0%" stop-color="${c1}" />
-        <stop offset="50%" stop-color="${c2}" />
-        <stop offset="100%" stop-color="${c3}" />
-      </linearGradient>
-      <filter id="noise"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feBlend in="SourceGraphic" mode="multiply" result="blend"/><feComposite in="blend" in2="SourceGraphic" operator="in"/></filter>
-    </defs>
-    <rect width="100%" height="100%" fill="url(#g${_gradientIndex})" />
-    <rect width="100%" height="100%" fill="rgba(0,0,0,0.18)" filter="url(#noise)" />
-    <text x="50%" y="${textY}" fill="rgba(255,255,255,0.82)" font-size="${fontSize}" text-anchor="middle" dominant-baseline="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" letter-spacing="0.04em">${label}</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-const mockPhotoSpecs = [];
-
-function mockFeedItems() {
-  return [];
-}
-
-function mockExhibitions() {
-  return [];
-}
-
 let lastScrollY = 0;
 
 // Prevent pinch-to-zoom on iOS devices
 document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
-
-function qs(selector) {
-  return document.querySelector(selector);
-}
-
-function escapeHtml(value) {
-  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
 
 function applyPreferences() {
   document.documentElement.dataset.theme = state.theme;
   document.body.dataset.admin = state.adminIdentity ? "true" : "false";
 }
 
-async function requestJson(path, options = {}) {
-  const headers = new Headers(options.headers || {});
-  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-  if (options.auth && state.adminToken) {
-    headers.set("Authorization", `Bearer ${state.adminToken}`);
-  }
-  const response = await fetch(path, { ...options, headers });
-  if (!response.ok) {
-    let detail = "Request failed";
-    try {
-      const payload = await response.json();
-      detail = payload.detail || detail;
-    } catch {
-      detail = response.statusText || detail;
-    }
-    throw new Error(detail);
-  }
-  if (response.status === 204) return null;
-  return response.json();
+// Thin wrapper: the shared helper takes the admin token explicitly (read at call time, as before).
+function requestJson(path, options = {}) {
+  return requestJsonWithToken(path, options, state.adminToken);
 }
 
 async function verifyAdminSession() {
@@ -174,14 +118,6 @@ async function bootAnalytics() {
   };
   window.gtag("js", new Date());
   window.gtag("config", ga4Id);
-}
-
-function photoForExhibition(exhibition) {
-  if (exhibition.cover_photo_id) {
-    const cover = (exhibition.photos || []).find(p => p.id === exhibition.cover_photo_id);
-    if (cover && (cover.thumb_url || cover.webp_url)) return cover;
-  }
-  return (exhibition.photos || []).find((photo) => photo.thumb_url || photo.webp_url) || (exhibition.photos || [])[0] || null;
 }
 
 function buildPhotoCard(photo, title) {
@@ -397,24 +333,7 @@ function bindPageActions() {
       }
     }, { passive: true });
   }
-  let footerClickCount = 0;
-  let footerClickTimer = null;
-  const footerInner = qs(".footer-inner");
-  if (footerInner) {
-    footerInner.addEventListener("click", () => {
-      if (state.adminIdentity) return;
-      footerClickCount++;
-      clearTimeout(footerClickTimer);
-      if (footerClickCount >= 5) {
-        footerClickCount = 0;
-        openLoginModal();
-      } else {
-        footerClickTimer = setTimeout(() => {
-          footerClickCount = 0;
-        }, 500);
-      }
-    });
-  }
+  bindFooterLoginTrigger(() => state.adminIdentity, openLoginModal);
 }
 
 function setupRevealHeader() {
@@ -662,21 +581,7 @@ function bindAdminActions() {
         openAdminModal("Edit Exhibition", exhibitionFormHtml());
       } else if (event.target.closest(".js-admin-upload")) {
         openAdminModal("Upload Photos", uploadFormHtml());
-        // File preview on selection
-        const input = document.getElementById("admin-upload-input");
-        const preview = document.getElementById("admin-upload-preview");
-        if (input && preview) {
-          input.addEventListener("change", () => {
-            preview.innerHTML = "";
-            [...input.files].forEach((file) => {
-              const url = URL.createObjectURL(file);
-              const img = document.createElement("img");
-              img.src = url;
-              img.alt = file.name;
-              preview.appendChild(img);
-            });
-          });
-        }
+        bindUploadPreview();
       } else if (event.target.closest(".js-admin-delete-exhibition")) {
         await deleteExhibition();
       } else if (event.target.closest(".js-admin-delete-photo")) {
@@ -717,37 +622,9 @@ async function fetchHiddenExhibitionForAdmin() {
   return exhibitions.find((item) => item.slug === slug) || null;
 }
 
-const masonryObserver = new ResizeObserver((entries) => {
-  for (const entry of entries) {
-    const card = entry.target.closest('.photo-item');
-    if (card) setMasonrySpan(card);
-  }
-});
+const masonryObserver = createMasonryObserver();
 
-const revealObserver = new IntersectionObserver((entries, observer) => {
-  entries.forEach((entry) => {
-    if (entry.isIntersecting) {
-      entry.target.classList.add("revealed");
-      observer.unobserve(entry.target);
-    }
-  });
-}, { threshold: 0.05, rootMargin: "0px 0px -20px 0px" });
-
-function setMasonrySpan(card) {
-  const grid = card.closest("#feed-grid");
-  if (!grid) return;
-  const rowHeight = 1;
-  const gapStr = window.getComputedStyle(grid).columnGap;
-  const gap = gapStr === 'normal' ? 0 : (parseInt(gapStr, 10) || 16);
-  
-  card.style.gridRowEnd = 'auto';
-  const h = card.getBoundingClientRect().height;
-  const mbStr = window.getComputedStyle(card).marginBottom;
-  const mb = parseInt(mbStr, 10) || 0;
-  
-  const span = Math.ceil((h + mb + gap) / rowHeight);
-  card.style.gridRowEnd = `span ${span}`;
-}
+const revealObserver = createRevealObserver();
 
 async function loadExhibition() {
   let exhibition = await requestJson(`/api/public/exhibitions/${slug}`).catch(() => null);
@@ -762,7 +639,7 @@ async function loadExhibition() {
   qs("#visitor-app").innerHTML = exhibitionHtml(exhibition);
   applyPreferences();
   bindPageActions();
-  setupHamburger();
+  setupHamburger(i18n);
   setupRevealHeader();
   
   // Fade in masonry photos and observe for grid spans
@@ -779,7 +656,7 @@ async function loadExhibition() {
 }
 
 async function init() {
-  state.lang = localStorage.getItem("c2gno.lang") || "ko";
+  state.lang = localStorage.getItem(LANG_KEY) || "ko";
   applyPreferences();
   bindAdminActions();
   await verifyAdminSession();
@@ -789,44 +666,3 @@ async function init() {
 }
 
 init();
-
-function setupHamburger() {
-  const btn = qs("#hamburger");
-  const nav = qs("#site-nav");
-  if (!btn || !nav) return;
-
-  function openMenu() {
-    document.body.classList.add("nav-open");
-    btn.setAttribute("aria-expanded", "true");
-    btn.setAttribute("aria-label", i18n().closeMenu);
-  }
-  function closeMenu() {
-    document.body.classList.remove("nav-open");
-    btn.setAttribute("aria-expanded", "false");
-    btn.setAttribute("aria-label", i18n().openMenu);
-  }
-  function toggleMenu() {
-    if (document.body.classList.contains("nav-open")) closeMenu();
-    else openMenu();
-  }
-
-  btn.addEventListener("click", toggleMenu);
-
-  nav.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", closeMenu);
-  });
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && document.body.classList.contains("nav-open")) closeMenu();
-  });
-
-  document.addEventListener("click", (e) => {
-    if (
-      document.body.classList.contains("nav-open") &&
-      !e.target.closest("#site-nav") &&
-      !e.target.closest("#hamburger")
-    ) {
-      closeMenu();
-    }
-  });
-}

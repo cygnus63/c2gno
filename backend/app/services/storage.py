@@ -7,10 +7,10 @@ from uuid import uuid4
 
 from PIL import Image, ImageOps
 
-from .config import get_settings
+from ..core.config import get_settings
 
-# Watermark logo path — bundled alongside this module
-_LOGO_PATH = Path(__file__).parent / "logo_white.png"
+# Watermark logo path — bundled in app/assets/
+_LOGO_PATH = Path(__file__).parent.parent / "assets" / "logo_white.png"
 
 # Watermark settings
 # Portrait: 15% of width (22*0.7), Landscape: 10% of width (14*0.7)

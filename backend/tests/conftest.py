@@ -27,7 +27,7 @@ def client(tmp_path, monkeypatch):
     for module_name in modules_to_clear:
         sys.modules.pop(module_name, None)
 
-    from app.config import get_settings
+    from app.core.config import get_settings
 
     get_settings.cache_clear()
 

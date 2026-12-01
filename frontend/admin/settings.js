@@ -1,58 +1,29 @@
-const storageKey = "c2gno.admin.token";
+// ============================================================
+// c2gno Admin — entry script for settings.html (bot settings / backups)
+// ============================================================
+// Fixed shell (rarely edited) — shared helpers live in ./lib/:
+//   lib/auth.js   getToken / clearToken (localStorage token)
+//   lib/api.js    api() — authenticated fetch wrapper
+//   lib/html.js   escapeHtml()
+//   lib/toast.js  showToast()
+//   lib/theme.js  bindThemeToggle()
+//
+// Sections in this file:
+//   Logout / Setup Tabs / ensureSession()   page shell + auth gate (redirects to /admin/)
+//   Bot Settings Logic                      loads system.* content keys into
+//                                           #bot-settings-form / #auto-backup-form, saves them,
+//                                           Telegram test button
+//   Backup Logic                         *  backup table rows (renderBackups) + row actions
+//                                           (download / delete / restore), create-backup button
+//   Boot + Theme Toggle
+//   (* = rendered UI: markup, labels, user-facing text)
+// ============================================================
 
-function getToken() { return window.localStorage.getItem(storageKey); }
-function clearToken() { window.localStorage.removeItem(storageKey); }
-
-async function api(path, options = {}) {
-  const token = getToken();
-  const headers = new Headers(options.headers || {});
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(path, { ...options, headers });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.detail || "요청에 실패했습니다.");
-  }
-  if (response.status === 204) return null;
-  return response.json();
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-let toastTimer = null;
-function showToast(message, type = "success") {
-  let toast = document.querySelector("#admin-toast");
-  if (!toast) {
-    toast = document.createElement("div");
-    toast.id = "admin-toast";
-    toast.style.cssText = `
-      position:fixed; bottom:28px; left:50%; transform:translateX(-50%) translateY(12px);
-      z-index:9999; padding:12px 20px; border-radius:999px;
-      font-size:14px; font-weight:700; white-space:nowrap;
-      box-shadow:0 8px 24px rgba(0,0,0,0.14);
-      opacity:0; transition:opacity 0.22s ease, transform 0.22s ease;
-      pointer-events:none;
-    `;
-    document.body.appendChild(toast);
-  }
-  toast.textContent = message;
-  toast.style.background = type === "error" ? "#dc2626" : "#191919";
-  toast.style.color = "#ffffff";
-  requestAnimationFrame(() => {
-    toast.style.opacity = "1";
-    toast.style.transform = "translateX(-50%) translateY(0)";
-  });
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toast.style.opacity = "0";
-    toast.style.transform = "translateX(-50%) translateY(12px)";
-  }, 2800);
-}
+import { getToken, clearToken } from "./lib/auth.js";
+import { api } from "./lib/api.js";
+import { escapeHtml } from "./lib/html.js";
+import { showToast } from "./lib/toast.js";
+import { bindThemeToggle } from "./lib/theme.js";
 
 document.querySelector("#logout-button")?.addEventListener("click", () => {
   clearToken();
@@ -108,7 +79,9 @@ async function loadSettings() {
   }
 }
 
-document.querySelector("#bot-settings-form")?.addEventListener("submit", async (e) => {
+// Shared submit handler for #bot-settings-form and #auto-backup-form:
+// PATCH each field as a content key (value_ko = value_en = value), then reload the scheduler.
+async function saveSystemSettings(e, successMessage) {
   e.preventDefault();
   const formData = new FormData(e.target);
   const updates = [];
@@ -124,33 +97,15 @@ document.querySelector("#bot-settings-form")?.addEventListener("submit", async (
   try {
     await Promise.all(updates);
     await api("/api/admin/system/reload-scheduler", { method: "POST" });
-    showToast("설정이 저장되었습니다.");
+    showToast(successMessage);
   } catch (err) {
     showToast(err.message, "error");
   }
-});
+}
 
-document.querySelector("#auto-backup-form")?.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const formData = new FormData(e.target);
-  const updates = [];
-  
-  for (let [key, value] of formData.entries()) {
-    updates.push(api("/api/admin/content", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key, value_ko: value, value_en: value })
-    }));
-  }
+document.querySelector("#bot-settings-form")?.addEventListener("submit", (e) => saveSystemSettings(e, "설정이 저장되었습니다."));
 
-  try {
-    await Promise.all(updates);
-    await api("/api/admin/system/reload-scheduler", { method: "POST" });
-    showToast("자동 백업 설정이 저장되었습니다.");
-  } catch (err) {
-    showToast(err.message, "error");
-  }
-});
+document.querySelector("#auto-backup-form")?.addEventListener("submit", (e) => saveSystemSettings(e, "자동 백업 설정이 저장되었습니다."));
 
 document.querySelector("#btn-test-telegram")?.addEventListener("click", async () => {
   const btn = document.querySelector("#btn-test-telegram");
@@ -291,11 +246,4 @@ document.querySelector("#btn-create-backup")?.addEventListener("click", async ()
 ensureSession();
 
 // Theme Toggle
-const themeToggle = document.querySelector("#theme-toggle");
-if (themeToggle) {
-  themeToggle.addEventListener("click", () => {
-    const current = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", current);
-    localStorage.setItem("c2gno.theme", current);
-  });
-}
+bindThemeToggle();

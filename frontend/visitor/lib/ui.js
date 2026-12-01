@@ -1,0 +1,92 @@
+// Fixed page-shell behaviours shared by app.js and exhibition.js
+// (hamburger menu, hidden admin-login trigger, upload preview).
+// Nothing runs at import time; each function binds listeners only when called.
+
+import { qs } from "./dom.js";
+
+// `getCopy` is called lazily on every open/close and must return an object
+// with `openMenu` / `closeMenu` labels for the current language.
+export function setupHamburger(getCopy) {
+  const btn = qs("#hamburger");
+  const nav = qs("#site-nav");
+  if (!btn || !nav) return;
+
+  function openMenu() {
+    document.body.classList.add("nav-open");
+    btn.setAttribute("aria-expanded", "true");
+    btn.setAttribute("aria-label", getCopy().closeMenu);
+  }
+  function closeMenu() {
+    document.body.classList.remove("nav-open");
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-label", getCopy().openMenu);
+  }
+  function toggleMenu() {
+    if (document.body.classList.contains("nav-open")) closeMenu();
+    else openMenu();
+  }
+
+  btn.addEventListener("click", toggleMenu);
+
+  // Close when a nav link is clicked
+  nav.querySelectorAll("a").forEach((link) => {
+    link.addEventListener("click", closeMenu);
+  });
+
+  // Close on Escape key
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.body.classList.contains("nav-open")) closeMenu();
+  });
+
+  // Close when clicking outside nav/hamburger on overlay
+  document.addEventListener("click", (e) => {
+    if (
+      document.body.classList.contains("nav-open") &&
+      !e.target.closest("#site-nav") &&
+      !e.target.closest("#hamburger")
+    ) {
+      closeMenu();
+    }
+  });
+}
+
+// Hidden admin login: 5 quick clicks (each within 500ms) on the footer text.
+// `isAdmin` is evaluated on every click; `onTrigger` opens the login modal.
+export function bindFooterLoginTrigger(isAdmin, onTrigger) {
+  let footerClickCount = 0;
+  let footerClickTimer = null;
+  const footerInner = qs(".footer-inner");
+  if (footerInner) {
+    footerInner.addEventListener("click", () => {
+      if (isAdmin()) return;
+      footerClickCount++;
+      clearTimeout(footerClickTimer);
+      if (footerClickCount >= 5) {
+        footerClickCount = 0;
+        onTrigger();
+      } else {
+        footerClickTimer = setTimeout(() => {
+          footerClickCount = 0;
+        }, 500);
+      }
+    });
+  }
+}
+
+// File preview on selection inside the admin upload form (call right after the form is rendered).
+export function bindUploadPreview() {
+  const input = document.getElementById("admin-upload-input");
+  const preview = document.getElementById("admin-upload-preview");
+  if (input && preview) {
+    input.addEventListener("change", () => {
+      preview.innerHTML = "";
+      [...input.files].forEach((file) => {
+        const url = URL.createObjectURL(file);
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = file.name;
+        preview.appendChild(img);
+      });
+    });
+  }
+}

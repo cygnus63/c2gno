@@ -1,3 +1,37 @@
+// ============================================================
+// c2gno Admin — entry script for index.html (login) and dashboard.html
+// ============================================================
+// Fixed shell (rarely edited) — shared helpers live in ./lib/:
+//   lib/auth.js   getToken / setToken / clearToken (localStorage token)
+//   lib/api.js    api() — authenticated fetch wrapper
+//   lib/html.js   escapeHtml()
+//   lib/toast.js  showToast()
+//   lib/theme.js  bindThemeToggle()
+//
+// Sections in this file (search for the "── <name>" markers):
+//   DOM refs                 element lookups (ids from index.html / dashboard.html)
+//   Session                  login()
+//   Mock data                local static-preview fixtures, isLocalPreview(),
+//                            ensureSession() (auth gate + redirects)
+//   Status chip helpers  *   status / gallery chip markup + labels
+//   Photo cards          *   photo card markup inside an exhibition row
+//   Modal & Filter Events    create-modal open/close, search/status filter
+//   Render exhibitions   *   exhibition row markup, accordion body (upload dropzone)
+//                            + row listeners, drag & drop reorder
+//   Edit modal           *   edit-exhibition form markup + submit
+//   Upload                   uploadFiles() / pollPhoto()
+//   Load                     loadExhibitions()
+//   Inbox                *   unassigned-photo cards + assign select
+//   Tab switching / Event listeners / Boot
+//   (* = rendered UI: markup, labels, user-facing text)
+// ============================================================
+
+import { getToken, setToken, clearToken } from "./lib/auth.js";
+import { api } from "./lib/api.js";
+import { escapeHtml } from "./lib/html.js";
+import { showToast } from "./lib/toast.js";
+import { bindThemeToggle } from "./lib/theme.js";
+
 // ── DOM refs ─────────────────────────────────────────────
 const authPanel      = document.querySelector("#auth-panel");
 const dashboardPanel = document.querySelector("#dashboard-panel");
@@ -16,67 +50,6 @@ const filterStatus   = document.querySelector("#filter-status");
 const openCreateModalBtn = document.querySelector("#open-create-modal");
 const createModal    = document.querySelector("#create-modal");
 const createModalClose = document.querySelector("#create-modal-close");
-
-const storageKey = "c2gno.admin.token";
-
-// ── Auth helpers ──────────────────────────────────────────
-function getToken()        { return window.localStorage.getItem(storageKey); }
-function setToken(token)   { window.localStorage.setItem(storageKey, token); }
-function clearToken()      { window.localStorage.removeItem(storageKey); }
-
-// ── API ───────────────────────────────────────────────────
-async function api(path, options = {}) {
-  const token   = getToken();
-  const headers = new Headers(options.headers || {});
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(path, { ...options, headers });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.detail || "요청에 실패했습니다.");
-  }
-  if (response.status === 204) return null;
-  return response.json();
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-// ── Toast notification ────────────────────────────────────
-let toastTimer = null;
-
-function showToast(message, type = "success") {
-  let toast = document.querySelector("#admin-toast");
-  if (!toast) {
-    toast = document.createElement("div");
-    toast.id = "admin-toast";
-    toast.style.cssText = `
-      position:fixed; bottom:28px; left:50%; transform:translateX(-50%) translateY(12px);
-      z-index:9999; padding:12px 20px; border-radius:999px;
-      font-size:14px; font-weight:700; white-space:nowrap;
-      box-shadow:0 8px 24px rgba(0,0,0,0.14);
-      opacity:0; transition:opacity 0.22s ease, transform 0.22s ease;
-      pointer-events:none;
-    `;
-    document.body.appendChild(toast);
-  }
-  toast.textContent = message;
-  toast.style.background = type === "error" ? "#dc2626" : "#191919";
-  toast.style.color = "#ffffff";
-  requestAnimationFrame(() => {
-    toast.style.opacity = "1";
-    toast.style.transform = "translateX(-50%) translateY(0)";
-  });
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toast.style.opacity = "0";
-    toast.style.transform = "translateX(-50%) translateY(12px)";
-  }, 2800);
-}
 
 // ── Session ───────────────────────────────────────────────
 async function login(email, password) {
@@ -797,11 +770,4 @@ logoutButton?.addEventListener("click", () => {
 ensureSession();
 
 // ── Theme Toggle ──────────────────────────────────────────
-const themeToggle = document.querySelector("#theme-toggle");
-if (themeToggle) {
-  themeToggle.addEventListener("click", () => {
-    const current = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", current);
-    localStorage.setItem("c2gno.theme", current);
-  });
-}
+bindThemeToggle();
