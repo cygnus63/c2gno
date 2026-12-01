@@ -1,17 +1,13 @@
-from __future__ import annotations
+"""Editable site copy (SiteContent rows): default content and seeding.
 
-"""Editable site copy (SiteContent key/value rows): defaults, seeding and lookups.
-
-`_DEFAULT_CONTENT` is the initial copy inserted on first boot — edit here to change defaults
-for fresh installs (existing rows in the DB are never overwritten).
+`_DEFAULT_CONTENT` is inserted on first boot only — existing DB rows are never overwritten.
 """
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from __future__ import annotations
 
 from ..core.database import db_context
 from ..models import SiteContent
-from ..schemas import SiteContentItem
+
 
 _DEFAULT_CONTENT: list[dict] = [
     {"key": "home.eyebrow",        "value_ko": "Online Photography Exhibition", "value_en": "Online Photography Exhibition"},
@@ -47,16 +43,3 @@ def seed_content() -> None:
             exists = db.query(SiteContent).filter(SiteContent.key == item["key"]).first()
             if not exists:
                 db.add(SiteContent(**item))
-
-
-def get_content_row(db: Session, key: str) -> SiteContent | None:
-    return db.execute(select(SiteContent).where(SiteContent.key == key)).scalar_one_or_none()
-
-
-def to_content_item(row: SiteContent) -> SiteContentItem:
-    return SiteContentItem(key=row.key, value_ko=row.value_ko, value_en=row.value_en)
-
-
-def list_content_items(db: Session) -> list[SiteContentItem]:
-    rows = db.query(SiteContent).order_by(SiteContent.key).all()
-    return [to_content_item(r) for r in rows]

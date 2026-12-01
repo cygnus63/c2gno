@@ -1,8 +1,8 @@
 // Fixed page-shell behaviours shared by app.js and exhibition.js
-// (hamburger menu, hidden admin-login trigger, upload preview).
+// (hamburger menu, hidden admin-login trigger, upload preview, single-flight form submit).
 // Nothing runs at import time; each function binds listeners only when called.
 
-import { qs } from "./dom.js";
+import { qs } from "./dom.js?v=20261201";
 
 // `getCopy` is called lazily on every open/close and must return an object
 // with `openMenu` / `closeMenu` labels for the current language.
@@ -28,9 +28,22 @@ export function setupHamburger(getCopy) {
 
   btn.addEventListener("click", toggleMenu);
 
-  // Close when a nav link is clicked
+  // Close when a nav link is clicked, unless it's navigating to another page
   nav.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", closeMenu);
+    link.addEventListener("click", (e) => {
+      const href = link.getAttribute("href");
+      // Close menu immediately only if it's an anchor link on the same page
+      if (href && href.startsWith("#")) {
+        closeMenu();
+      }
+    });
+  });
+
+  // Ensure menu is closed if page is restored from bfcache (e.g. iOS swipe back)
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted && document.body.classList.contains("nav-open")) {
+      closeMenu();
+    }
   });
 
   // Close on Escape key
@@ -88,5 +101,22 @@ export function bindUploadPreview() {
         preview.appendChild(img);
       });
     });
+  }
+}
+
+// Runs `action` at most once at a time per form: disables the submit button and
+// marks the form busy until the action settles. Returns undefined if already submitting.
+export async function submitOnce(form, action) {
+  if (form.dataset.submitting === "true") return;
+  const button = form.querySelector('[type="submit"]');
+  form.dataset.submitting = "true";
+  form.setAttribute("aria-busy", "true");
+  if (button) button.disabled = true;
+  try {
+    return await action();
+  } finally {
+    delete form.dataset.submitting;
+    form.setAttribute("aria-busy", "false");
+    if (button) button.disabled = false;
   }
 }

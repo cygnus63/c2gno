@@ -3,34 +3,51 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>CiGNo's Portfolio</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <!-- Keep this bootstrap synchronous: Cloudflare must not defer the first-paint theme. -->
+  <meta name="theme-color" content="#faf9f6" />
+  <style>
+    html { background: #faf9f6; color-scheme: light; }
+    html[data-theme="dark"] { background: #0a0a0c; color-scheme: dark; }
+    body { margin: 0; background: inherit; min-height: 100vh; min-height: 100svh; }
+    html.no-transition, html.no-transition *, html.no-transition *::before,
+    html.no-transition *::after { transition: none !important; }
+  </style>
+  <script data-cfasync="false">
+    (() => {
+      const root = document.documentElement;
+      let theme = "light";
+      try { theme = localStorage.getItem("c2gno.theme") === "dark" ? "dark" : "light"; } catch (_) {}
+      root.classList.add("no-transition");
+      root.dataset.theme = theme;
+      root.style.colorScheme = theme;
+      root.style.background = theme === "dark" ? "#0a0a0c" : "#faf9f6";
+      document.querySelector('meta[name="theme-color"]').content = root.style.background;
+      document.addEventListener("DOMContentLoaded", () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-transition")));
+      }, { once: true });
+    })();
+  </script>
+  <title>c2gno</title>
   <meta name="description" content="그가 담은 순간들을 기록하다" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="c2gno" />
+  <meta property="og:title" content="c2gno | CiGNo's Portfolio" />
   <meta property="og:description" content="그가 담은 순간들을 기록하다" />
   <meta property="og:image" content="opengraph.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:image" content="opengraph.jpg" />
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme-init", t); document.documentElement.style.background = t === "dark" ? "#0d0d0d" : "#f8f8f6"; document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css" />
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag() { dataLayer.push(arguments); }
-    gtag('js', new Date());
-    gtag('config', 'G-XXXXXXXXXX');
-  </script>
+  <link rel="stylesheet" href="styles.css?v=20261005" />
+
+  <script data-cfasync="false" src="/transitions.js?v=20260924safari"></script>
 </head>
 
 <body data-page="home">
   <!-- Intro overlay -->
   <div class="intro-overlay" id="intro-overlay" aria-hidden="true">
+    <script data-cfasync="false">try { if (sessionStorage.getItem("c2gno.intro.played")) document.getElementById("intro-overlay").style.display = "none"; } catch (_) { document.getElementById("intro-overlay").style.display = "none"; }</script>
     <div class="intro-typography">
       Capture Moments,<br>Treasure Memories
     </div>
@@ -50,6 +67,7 @@
     <nav class="site-nav" id="site-nav">
       <a href="./gallery.html">Gallery</a>
       <a href="./exhibition.html">Exhibition</a>
+      <a href="./map.html">Map</a>
       <a href="./about.html">About</a>
     </nav>
   </header>
@@ -72,7 +90,24 @@
           <span lang="ko">기억력이 좋지 못해, 기록합니다.</span>
           <span lang="en">I have a bad memory, so I record things.</span>
         </p>
-
+        <div class="hero-action">
+          <a href="./gallery.html" class="solid-square-cta cta-primary">
+            <span lang="ko">사진 둘러보기</span>
+            <span lang="en">Browse Photos</span>
+            <svg class="cta-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.5">
+              <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+          <a href="./exhibition.html" class="solid-square-cta cta-secondary">
+            <span lang="ko">전시 보기</span>
+            <span lang="en">View Exhibitions</span>
+            <svg class="cta-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.5">
+              <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+        </div>
       </div>
     </section>
 
@@ -81,7 +116,7 @@
       <div class="section-heading">
         <div>
           <p class="eyebrow" id="home-preview-eyebrow">
-            <span lang="ko">Preview</span>
+            <span lang="ko">미리보기</span>
             <span lang="en">Preview</span>
           </p>
         </div>
@@ -126,6 +161,14 @@
     </button>
     <button class="toggle" id="lang-toggle" type="button">KO / EN</button>
   </div>
+  <script data-cfasync="false">
+    let introPlayed = true;
+    try { introPlayed = !!sessionStorage.getItem("c2gno.intro.played"); } catch (_) {}
+    if (!introPlayed) {
+      var bc = document.querySelector('.bottom-controls');
+      if (bc) { bc.style.opacity = '0'; bc.style.pointerEvents = 'none'; }
+    }
+  </script>
 
   <!-- Lightbox -->
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
@@ -152,7 +195,7 @@
     <div id="lightbox-meta"></div>
   </div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=20261005"></script>
 </body>
 
 </html>

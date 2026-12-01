@@ -4,10 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>c2gno Admin Dashboard (Mock)</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20260910" />
   <script>
     (function() {
-      var theme = localStorage.getItem('c2gno.theme') || 'light';
+      var theme = 'light';
+        try { theme = localStorage.getItem('c2gno.theme') || 'light'; } catch (_) {}
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>

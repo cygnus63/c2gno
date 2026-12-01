@@ -3,29 +3,48 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Exhibition | c2gno</title>
-  <meta name="description" content="그가 다녀온 발자취" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <!-- Keep this bootstrap synchronous: Cloudflare must not defer the first-paint theme. -->
+  <meta name="theme-color" content="#faf9f6" />
+  <style>
+    html { background: #faf9f6; color-scheme: light; }
+    html[data-theme="dark"] { background: #0a0a0c; color-scheme: dark; }
+    body { margin: 0; background: inherit; min-height: 100vh; min-height: 100svh; }
+    html.no-transition, html.no-transition *, html.no-transition *::before,
+    html.no-transition *::after { transition: none !important; }
+  </style>
+  <script data-cfasync="false">
+    (() => {
+      const root = document.documentElement;
+      let theme = "light";
+      try { theme = localStorage.getItem("c2gno.theme") === "dark" ? "dark" : "light"; } catch (_) {}
+      root.classList.add("no-transition");
+      root.dataset.theme = theme;
+      root.style.colorScheme = theme;
+      root.style.background = theme === "dark" ? "#0a0a0c" : "#faf9f6";
+      document.querySelector('meta[name="theme-color"]').content = root.style.background;
+      document.addEventListener("DOMContentLoaded", () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-transition")));
+      }, { once: true });
+    })();
+  </script>
+  <title>Exhibitions - c2gno</title>
+  <meta name="description" content="c2gno exhibitions" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Exhibition | c2gno" />
   <meta property="og:description" content="그가 다녀온 발자취" />
-  <meta property="og:image" content="opengraph.jpg" />
+  <meta property="og:url" content="https://cigno.kr/exhibition.html" />
+  <meta property="og:image" content="https://cigno.kr/opengraph.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:image" content="opengraph.jpg" />
+  <meta name="twitter:image" content="https://cigno.kr/opengraph.jpg" />
+  <link rel="canonical" href="https://cigno.kr/exhibition.html" />
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme-init", t); document.documentElement.style.background = t === "dark" ? "#0d0d0d" : "#f8f8f6"; document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css" />
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag() { dataLayer.push(arguments); }
-    gtag('js', new Date());
-    gtag('config', 'G-XXXXXXXXXX');
-  </script>
+  <link rel="stylesheet" href="styles.css?v=20261005" />
+
+  <script data-cfasync="false" src="/transitions.js?v=20260924safari"></script>
 </head>
 
 <body data-page="exhibition-index">
@@ -34,14 +53,15 @@
       <img class="logo logo-light" src="logo_black.png" alt="c2gno" />
       <img class="logo logo-dark" src="logo_white.png" alt="c2gno" />
     </a>
-    <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false">
+    <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="site-nav">
       <span class="hamburger-bar"></span>
       <span class="hamburger-bar"></span>
       <span class="hamburger-bar"></span>
     </button>
     <nav class="site-nav" id="site-nav">
       <a href="./gallery.html">Gallery</a>
-      <a href="./exhibition.html" class="current">Exhibition</a>
+      <a href="./exhibition.html" class="current" aria-current="page">Exhibition</a>
+      <a href="./map.html">Map</a>
       <a href="./about.html">About</a>
     </nav>
   </header>
@@ -53,12 +73,19 @@
       <p id="exhibition-page-copy"></p>
       <div id="exhibition-page-actions"></div>
     </section>
-    <section class="section-heading">
+    <section class="section-heading" id="active-section-heading">
       <div>
-        <p class="eyebrow">Archive & Active</p>
+        <p class="eyebrow">Active</p>
       </div>
     </section>
     <section id="exhibition-grid" class="exhibition-grid"></section>
+
+    <section class="section-heading" id="archive-section-heading">
+      <div>
+        <p class="eyebrow">Archive</p>
+      </div>
+    </section>
+    <section id="exhibition-grid-archive" class="exhibition-grid"></section>
   </main>
 
   <footer class="site-footer">
@@ -91,10 +118,32 @@
         </span>
       </span>
     </button>
-    <button class="toggle" id="lang-toggle" type="button">KO / EN</button>
+    <button class="toggle" id="lang-toggle" type="button" aria-label="Switch language">
+      <span class="lang-ko-label">KO</span> / <span class="lang-en-label">EN</span>
+    </button>
   </div>
 
-  <script type="module" src="app.js"></script>
+  <button class="back-to-top-btn" id="back-to-top" type="button" aria-label="맨 위로" title="맨 위로">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  </button>
+
+  <script>
+    (function () {
+      var btn = document.getElementById('back-to-top');
+      if (!btn) return;
+      function update() {
+        btn.classList.toggle('back-to-top-visible', window.scrollY > 300);
+      }
+      window.addEventListener('scroll', update, { passive: true });
+      btn.addEventListener('click', function () {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    })();
+  </script>
+
+  <script type="module" src="app.js?v=20261005"></script>
 </body>
 
 </html>

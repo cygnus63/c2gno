@@ -2,22 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import Exhibition, ExhibitionStatus, ProcessingStatus, utcnow_naive
-
-
-def get_exhibition_with_photos(db: Session, exhibition_id: int | None) -> Exhibition | None:
-    return (
-        db.query(Exhibition)
-        .options(selectinload(Exhibition.photos))
-        .filter(Exhibition.id == exhibition_id)
-        .first()
-    )
-
-
-def stamp_published_at(exhibition: Exhibition, previous_status: ExhibitionStatus) -> None:
-    """Set published_at the first time an exhibition leaves HIDDEN via a status change."""
-    if previous_status != exhibition.status and exhibition.status != ExhibitionStatus.HIDDEN and exhibition.published_at is None:
-        exhibition.published_at = utcnow_naive()
+from ..models import Exhibition, ProcessingStatus
 
 
 def repair_exhibition_cover(exhibition: Exhibition) -> None:
@@ -35,3 +20,12 @@ def repair_exhibition_cover(exhibition: Exhibition) -> None:
         None,
     )
     exhibition.cover_photo_id = ready_photo.id if ready_photo else None
+
+
+def get_exhibition_with_photos(db: Session, exhibition_id: int | None) -> Exhibition | None:
+    return (
+        db.query(Exhibition)
+        .options(selectinload(Exhibition.photos))
+        .filter(Exhibition.id == exhibition_id)
+        .first()
+    )

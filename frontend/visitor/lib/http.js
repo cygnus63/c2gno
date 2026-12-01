@@ -1,28 +1,13 @@
-// JSON fetch helper shared by app.js and exhibition.js.
-// The caller passes the current admin token explicitly (each page keeps it in its own `state`).
+// JSON request wrapper shared by app.js and exhibition.js.
+// Adds a JSON Content-Type for non-FormData bodies, then delegates to main's
+// shared fetchJson (../request.js — same URL + ?v= as the page imports, so the
+// browser reuses the same module instance).
+import { fetchJson } from "../request.js?v=20260927";
 
-export async function requestJson(path, options = {}, adminToken = "") {
+export async function requestJson(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (options.auth && adminToken) {
-    headers.set("Authorization", `Bearer ${adminToken}`);
-  }
-  const response = await fetch(path, {
-    ...options,
-    headers,
-  });
-  if (!response.ok) {
-    let detail = "Request failed";
-    try {
-      const payload = await response.json();
-      detail = payload.detail || detail;
-    } catch {
-      detail = response.statusText || detail;
-    }
-    throw new Error(detail);
-  }
-  if (response.status === 204) return null;
-  return response.json();
+  return fetchJson(path, { ...options, headers });
 }

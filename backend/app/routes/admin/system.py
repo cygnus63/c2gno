@@ -6,22 +6,33 @@ from sqlalchemy.orm import Session
 from ...core.database import get_db
 from ...core.deps import get_current_admin
 from ...models import Admin
-from ...services.scheduler import apply_schedule, load_schedule_config
-from ...services.telegram import send_telegram_message
+from ...services.scheduler import configure_scheduler, load_scheduler_config
+
 
 router = APIRouter()
 
 
 @router.post("/system/reload-scheduler", status_code=status.HTTP_200_OK)
-def reload_scheduler(request: Request, _: Admin = Depends(get_current_admin), db: Session = Depends(get_db)):
-    config = load_schedule_config(db)
+def reload_scheduler(
+    request: Request,
+    _: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
     if hasattr(request.app.state, "scheduler"):
-        apply_schedule(request.app.state.scheduler, config)
-        return {"message": "Scheduler reloaded", "day": config.day, "hour": config.hour, "ab_enabled": config.ab_enabled}
+        config = load_scheduler_config(db)
+        configure_scheduler(request.app.state.scheduler, config)
+        return {
+            "message": "Scheduler reloaded",
+            "day": config.weekly_report_day,
+            "hour": config.weekly_report_hour,
+            "ab_enabled": config.auto_backup_enabled,
+        }
     return {"message": "Scheduler not running"}
+
 
 @router.post("/system/test-telegram", status_code=status.HTTP_200_OK)
 async def test_telegram_notification(_: Admin = Depends(get_current_admin)):
+    from ...services.telegram import send_telegram_message
     message = (
         "🔔 <b>Test Notification</b>\n\n"
         "이 메시지는 텔레그램 알림 설정이 정상적으로 작동하는지 확인하기 위한 테스트 메시지입니다.\n"

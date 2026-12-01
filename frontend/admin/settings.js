@@ -1,34 +1,24 @@
 // ============================================================
-// c2gno Admin — entry script for settings.html (bot settings / backups)
+// c2gno Admin — entry script for settings.html
 // ============================================================
-// Fixed shell (rarely edited) — shared helpers live in ./lib/:
-//   lib/auth.js   getToken / clearToken (localStorage token)
-//   lib/api.js    api() — authenticated fetch wrapper
-//   lib/html.js   escapeHtml()
-//   lib/toast.js  showToast()
-//   lib/theme.js  bindThemeToggle()
+// Fixed shell (rarely edited): api / escapeHtml / showToast and the page-shell
+// binders (purgeLegacyAdminToken, bindLogoutButton, bindThemeToggle) live in ./shared.js.
 //
-// Sections in this file:
-//   Logout / Setup Tabs / ensureSession()   page shell + auth gate (redirects to /admin/)
-//   Bot Settings Logic                      loads system.* content keys into
-//                                           #bot-settings-form / #auto-backup-form, saves them,
-//                                           Telegram test button
-//   Backup Logic                         *  backup table rows (renderBackups) + row actions
-//                                           (download / delete / restore), create-backup button
-//   Boot + Theme Toggle
-//   (* = rendered UI: markup, labels, user-facing text)
+// Sections in this file (* = frequently edited UI markup):
+//   Setup Tabs                 tab switching (bot-settings / backups)
+//   ensureSession()            auth gate (redirects to /admin/)
+//   Bot Settings Logic     *   system.* settings load/save, telegram test
+//   Backup Logic           *   backup table markup (inline styles), restore/delete/download,
+//                              create + status polling
+//   Boot / Theme Toggle        ensureSession(), pageshow, bindThemeToggle()
 // ============================================================
 
-import { getToken, clearToken } from "./lib/auth.js";
-import { api } from "./lib/api.js";
-import { escapeHtml } from "./lib/html.js";
-import { showToast } from "./lib/toast.js";
-import { bindThemeToggle } from "./lib/theme.js";
+import { api, escapeHtml, showToast, purgeLegacyAdminToken, bindLogoutButton, bindThemeToggle } from "./shared.js?v=20261003";
+import { hasAccessTokenCookieMarker } from "/assets/visitor/request.js?v=20260927";
+import "/assets/visitor/dialogs.js";
+purgeLegacyAdminToken();
 
-document.querySelector("#logout-button")?.addEventListener("click", () => {
-  clearToken();
-  window.location.href = "/admin/";
-});
+bindLogoutButton();
 
 // Setup Tabs
 document.querySelectorAll(".admin-tab").forEach((tab) => {
@@ -43,21 +33,48 @@ document.querySelectorAll(".admin-tab").forEach((tab) => {
 });
 
 async function ensureSession() {
-  if (!getToken()) {
-    window.location.href = "/admin/";
+  if (!hasAccessTokenCookieMarker()) {
+    window.location.replace('/admin/');
     return;
   }
   try {
     await api("/api/admin/me");
     loadSettings();
-  } catch {
-    clearToken();
-    window.location.href = "/admin/";
+  } catch (error) {
+    if (error.status === 401) {
+      window.location.replace('/admin/');
+    } else showToast(error.message, 'error');
   }
 }
 
 // Bot Settings Logic
+function setSettingsReady(ready) {
+  document.querySelectorAll("#bot-settings-form [type='submit'], #auto-backup-form [type='submit']")
+    .forEach(button => { button.disabled = !ready; });
+}
+
+function showSettingsState(message, { error = false, retry = false } = {}) {
+  const state = document.querySelector("#settings-load-state");
+  if (!state) return;
+  state.className = `admin-list-state${error ? " error" : ""}${message ? "" : " hidden"}`;
+  state.replaceChildren();
+  if (!message) return;
+  const text = document.createElement("span");
+  text.textContent = message;
+  state.appendChild(text);
+  if (retry) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-secondary btn-sm";
+    button.textContent = "다시 시도";
+    button.addEventListener("click", loadSettings, { once: true });
+    state.appendChild(button);
+  }
+}
+
 async function loadSettings() {
+  setSettingsReady(false);
+  showSettingsState("설정을 불러오는 중...");
   try {
     const data = await api("/api/admin/content");
     const settings = data.items.filter(item => item.key.startsWith("system."));
@@ -74,38 +91,41 @@ async function loadSettings() {
         bInput.value = setting.value_en;
       }
     });
+    showSettingsState("");
+    setSettingsReady(true);
   } catch (err) {
-    showToast("설정을 불러오는데 실패했습니다.", "error");
+    showSettingsState(err.message || "설정을 불러오지 못했습니다.", { error: true, retry: true });
   }
 }
 
-// Shared submit handler for #bot-settings-form and #auto-backup-form:
-// PATCH each field as a content key (value_ko = value_en = value), then reload the scheduler.
-async function saveSystemSettings(e, successMessage) {
-  e.preventDefault();
-  const formData = new FormData(e.target);
-  const updates = [];
-  
-  for (let [key, value] of formData.entries()) {
-    updates.push(api("/api/admin/content", {
+async function saveSettingsForm(form, successMessage) {
+  const button = form.querySelector('[type="submit"]');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const items = Object.fromEntries(new FormData(form).entries());
+    await api("/api/admin/content/system", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key, value_ko: value, value_en: value })
-    }));
-  }
-
-  try {
-    await Promise.all(updates);
-    await api("/api/admin/system/reload-scheduler", { method: "POST" });
+      body: JSON.stringify({ items }),
+    });
     showToast(successMessage);
   } catch (err) {
     showToast(err.message, "error");
+  } finally {
+    button.disabled = false;
   }
 }
 
-document.querySelector("#bot-settings-form")?.addEventListener("submit", (e) => saveSystemSettings(e, "설정이 저장되었습니다."));
+document.querySelector("#bot-settings-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await saveSettingsForm(e.target, "설정이 저장되었습니다.");
+});
 
-document.querySelector("#auto-backup-form")?.addEventListener("submit", (e) => saveSystemSettings(e, "자동 백업 설정이 저장되었습니다."));
+document.querySelector("#auto-backup-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await saveSettingsForm(e.target, "자동 백업 설정이 저장되었습니다.");
+});
 
 document.querySelector("#btn-test-telegram")?.addEventListener("click", async () => {
   const btn = document.querySelector("#btn-test-telegram");
@@ -125,10 +145,13 @@ document.querySelector("#btn-test-telegram")?.addEventListener("click", async ()
 async function loadBackups() {
   const list = document.querySelector("#backup-list");
   if (!list) return;
+  list.innerHTML = '<tr><td colspan="4"><div class="admin-list-state" role="status">백업 목록을 불러오는 중...</div></td></tr>';
   try {
     const data = await api("/api/admin/backups");
     renderBackups(data.items || []);
   } catch (err) {
+    list.innerHTML = '<tr><td colspan="4"><div class="admin-list-state" role="status"><span>백업 목록을 불러오지 못했습니다.</span><button type="button">다시 시도</button></div></td></tr>';
+    list.querySelector('button').addEventListener('click', loadBackups, { once: true });
     showToast(err.message, "error");
   }
 }
@@ -138,7 +161,7 @@ function renderBackups(backups) {
   if (!list) return;
 
   if (!backups.length) {
-    list.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:24px; color:var(--muted);">생성된 백업이 없습니다.</td></tr>`;
+    list.innerHTML = '<tr><td colspan="4"><div class="admin-list-state" role="status">생성된 백업이 없습니다.</div></td></tr>';
     return;
   }
 
@@ -152,11 +175,11 @@ function renderBackups(backups) {
   }
 
   list.innerHTML = backups.map((b) => `
-    <tr style="border-bottom:1px solid var(--border);">
-      <td style="padding:12px 16px;"><strong>${escapeHtml(b.filename)}</strong></td>
-      <td style="padding:12px 16px; color:var(--text-secondary);">${formatBytes(b.size)}</td>
-      <td style="padding:12px 16px; color:var(--text-secondary);">${new Date(b.created_at).toLocaleString()}</td>
-      <td style="padding:12px 16px; text-align:right;">
+    <tr style="border-bottom:1px solid var(--line);">
+      <td data-label="파일명" style="padding:12px 16px;"><strong>${escapeHtml(b.filename)}</strong></td>
+      <td data-label="크기" style="padding:12px 16px; color:var(--muted);">${formatBytes(b.size)}</td>
+      <td data-label="생성 일시" style="padding:12px 16px; color:var(--muted);">${new Date(b.created_at).toLocaleString()}</td>
+      <td data-label="작업" class="backup-actions" style="padding:12px 16px; text-align:right;">
         <button class="btn btn-ghost btn-sm" data-action="download-backup" data-filename="${escapeHtml(b.filename)}">
           내보내기
         </button>
@@ -172,8 +195,10 @@ function renderBackups(backups) {
 
   list.querySelectorAll("[data-action='restore-backup']").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
       const filename = btn.dataset.filename;
       if (!confirm(`정말로 '${filename}' 시점으로 복구하시겠습니까?\n이후 업로드된 데이터는 모두 손실됩니다!`)) return;
+      btn.disabled = true;
       showToast("복구를 진행합니다. 시간이 다소 소요될 수 있습니다...");
       try {
         await api(`/api/admin/backups/${encodeURIComponent(filename)}/restore`, { method: "POST" });
@@ -181,6 +206,8 @@ function renderBackups(backups) {
         setTimeout(() => window.location.reload(), 1500);
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
       }
     });
   });
@@ -205,7 +232,7 @@ function renderBackups(backups) {
       showToast("백업 파일을 다운로드 중입니다...");
       try {
         const response = await fetch(`/api/admin/backups/${encodeURIComponent(filename)}/download`, {
-          headers: { "Authorization": `Bearer ${getToken()}` }
+          credentials: "same-origin"
         });
         if (!response.ok) {
           const body = await response.json().catch(() => ({}));
@@ -231,19 +258,51 @@ function renderBackups(backups) {
 document.querySelector("#btn-create-backup")?.addEventListener("click", async () => {
   const btn = document.querySelector("#btn-create-backup");
   btn.disabled = true;
-  showToast("백업 생성 중입니다...");
+  showToast("백업 준비 중...", "info");
+  
   try {
+    // 1. 비동기 백업 트리거
     await api("/api/admin/backups", { method: "POST" });
-    showToast("백업이 성공적으로 생성되었습니다.");
-    await loadBackups();
+    
+    // 2. 상태 폴링 시작
+    const pollInterval = setInterval(async () => {
+      try {
+        const statusRes = await api("/api/admin/backups/status");
+        
+        if (statusRes.state === "running") {
+          showToast(`[${statusRes.progress}%] ${statusRes.message}`, "info");
+        } else if (statusRes.state === "completed") {
+          clearInterval(pollInterval);
+          showToast("백업이 성공적으로 생성되었습니다.", "success");
+          btn.disabled = false;
+          await loadBackups();
+        } else if (statusRes.state === "skipped") {
+          clearInterval(pollInterval);
+          showToast(statusRes.message, "info"); // 변경 없음 스킵 메시지
+          btn.disabled = false;
+        } else if (statusRes.state === "error") {
+          clearInterval(pollInterval);
+          showToast(statusRes.message, "error");
+          btn.disabled = false;
+        }
+      } catch (err) {
+        clearInterval(pollInterval);
+        showToast("상태 확인 중 오류: " + err.message, "error");
+        btn.disabled = false;
+      }
+    }, 1000); // 1초마다 상태 확인
+    
   } catch (err) {
     showToast(err.message, "error");
-  } finally {
     btn.disabled = false;
   }
 });
 
 ensureSession();
+
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) ensureSession();
+});
 
 // Theme Toggle
 bindThemeToggle();

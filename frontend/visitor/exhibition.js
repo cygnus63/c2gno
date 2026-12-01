@@ -1,41 +1,42 @@
-/*
- * exhibition.js — entry script for the backend-rendered detail page /exhibitions/{slug}
- * (loaded as <script type="module" src="/exhibition.js">; the whole page body is rendered here).
- *
- * Section index — frequently edited UI content:
- *   - `t` (ko/en copy dictionary) ............ just below `state`
- *   - exhibitionHtml()  page markup: header, hero, photo grid, footer, lightbox, admin modal shell
- *   - buildPhotoCard()  single photo card markup
- *   - exhibitionFormHtml() / uploadFormHtml() / openLoginModal()  admin modal forms
- * Behaviour / fixed shell:
- *   - bindPageActions()   lightbox, swipe, hidden footer login
- *   - bindAdminActions()  admin click/submit delegation, upload XHR (handleUpload)
- *   - loadExhibition() / init()  boot sequence
- * Shared helpers live in ./lib/*.js (qs, escapeHtml, requestJson, masonry, hamburger …).
- * app.js has a similar but NOT identical copy of several admin/lightbox functions — keep in sync manually.
- */
-import { ADMIN_TOKEN_KEY, THEME_KEY, LANG_KEY } from "./lib/storage.js";
-import { qs } from "./lib/dom.js";
-import { escapeHtml } from "./lib/html.js";
-import { requestJson as requestJsonWithToken } from "./lib/http.js";
-import { photoForExhibition, setMasonrySpan, createMasonryObserver, createRevealObserver } from "./lib/media.js";
-import { setupHamburger, bindFooterLoginTrigger, bindUploadPreview } from "./lib/ui.js";
+// Exhibition detail page entry (/exhibitions/{slug}, HTML rendered by the backend).
+// Section index — frequently edited UI content vs fixed shell:
+//   UI content ...... `t` (ko/en strings) · renderAdminDock · buildPhotoCard / exhibitionHtml (whole page
+//                     markup incl. header, hero, lightbox, admin modal) · exhibitionFormHtml / uploadFormHtml
+//   Fixed shell ..... applyPreferences · lightbox + pinch-zoom (bindPageActions) · setupRevealHeader ·
+//                     admin handlers (bindAdminActions) · loadExhibition · init
+//   Shared helpers .. ./lib/*.js and main's flat modules (see app.js header).
+// Bump the ?v= query of an import whenever the imported file changes (cache busting).
+import { localStore } from "./storage.js?v=20260927";
+import { revealExhibition } from "./exhibition-entry.js?v=20260924visible";
+import { setMasonrySpan, flushMasonry, imageDimensions } from "./masonry.js?v=20260921c";
+import { clearReveals } from "./reveal.js?v=20260921c";
+import { showNotice, clearNotice } from "./status.js";
+import { fetchJson, hasAccessTokenCookieMarker } from "./request.js?v=20260927";
+import "./dialogs.js";
+import { qs } from "./lib/dom.js?v=20261201";
+import { escapeHtml } from "./lib/html.js?v=20261201";
+import { requestJson } from "./lib/http.js?v=20261201";
+import { createMasonryObserver } from "./lib/media.js?v=20261201";
+import { formatPlace } from "./lib/location.js?v=20261201";
+import { loginFormHtml } from "./lib/admin.js?v=20261201";
+import { setupHamburger, bindFooterLoginTrigger, bindUploadPreview, submitOnce } from "./lib/ui.js?v=20261201";
 
+localStore.removeItem("c2gno.admin.token");
 const slug = document.body.dataset.slug;
 
 const state = {
-  theme: localStorage.getItem(THEME_KEY) || "light",
-  lang: localStorage.getItem(LANG_KEY) || "ko",
-  adminToken: localStorage.getItem(ADMIN_TOKEN_KEY) || "",
+  theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+  lang: localStore.getItem("c2gno.lang") || "ko",
   adminIdentity: null,
   exhibition: null,
+  editMode: localStore.getItem("c2gno.admin.editMode") === "true",
 };
 
 const t = {
   ko: {
-    statusActive: "진행 중", statusEnded: "종료", statusHidden: "숨김",
+    statusActive: "진행 중", statusEnded: "종료", statusHidden: "비공개",
     uploadDrop: "사진을 드래그하거나 클릭해서 선택",
-    uploadSupport: "JPG, PNG, HEIC 지원 · 여러 장 선택 가능",
+    uploadSupport: "JPG, JPEG, PNG 지원 · 여러 장 선택 가능",
     errNoFile: "파일을 선택해주세요.",
     uploadDone: "완료!",
     errUploadFail: "업로드 실패",
@@ -47,13 +48,29 @@ const t = {
     adminUploadPhotos: "사진 업로드",
     adminDelete: "삭제",
     adminSave: "저장",
+    adminMode: "관리자 모드",
+    adminLogin: "관리자 로그인",
+    adminSignIn: "로그인",
+    fieldEmail: "이메일",
+    fieldPassword: "비밀번호",
+    fieldTitleKo: "한글 제목",
+    fieldTitleEn: "영문 제목",
+    fieldSlug: "URL 경로",
+    fieldStatus: "상태",
+    fieldGallery: "갤러리 표시",
+    fieldSortOrder: "정렬 순서",
+    fieldDescriptionKo: "한글 설명",
+    fieldDescriptionEn: "영문 설명",
+    valueShow: "표시",
+    valueHide: "숨김",
+    uploadWait: "업로드 중...",
     closeMenu: "메뉴 닫기", openMenu: "메뉴 열기",
     close: "닫기", prev: "이전", next: "다음"
   },
   en: {
     statusActive: "Active", statusEnded: "Ended", statusHidden: "Hidden",
     uploadDrop: "Drag or click to select photos",
-    uploadSupport: "Supports JPG, PNG, HEIC · Multiple selection allowed",
+    uploadSupport: "Supports JPG, JPEG, PNG · Multiple selection allowed",
     errNoFile: "Please select a file.",
     uploadDone: "Done!",
     errUploadFail: "Upload failed",
@@ -65,6 +82,22 @@ const t = {
     adminUploadPhotos: "Upload Photos",
     adminDelete: "Delete",
     adminSave: "Save Changes",
+    adminMode: "Admin Mode",
+    adminLogin: "Admin login",
+    adminSignIn: "Sign in",
+    fieldEmail: "Email",
+    fieldPassword: "Password",
+    fieldTitleKo: "Korean Title",
+    fieldTitleEn: "English Title",
+    fieldSlug: "URL Slug",
+    fieldStatus: "Status",
+    fieldGallery: "Show in Gallery",
+    fieldSortOrder: "Sort Order",
+    fieldDescriptionKo: "Korean Description",
+    fieldDescriptionEn: "English Description",
+    valueShow: "Show",
+    valueHide: "Hide",
+    uploadWait: "Uploading...",
     closeMenu: "Close menu", openMenu: "Open menu",
     close: "Close", prev: "Previous", next: "Next"
   }
@@ -75,27 +108,86 @@ const statusLabel = (s) => s === "ACTIVE" ? i18n().statusActive : s === "ENDED" 
 
 let lastScrollY = 0;
 
-// Prevent pinch-to-zoom on iOS devices
-document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+// Prevent pinch-to-zoom on iOS devices (except inside lightbox)
+document.addEventListener("gesturestart", (e) => {
+  if (!e.target.closest || !e.target.closest("#lightbox")) e.preventDefault();
+}, { passive: false });
+
 
 function applyPreferences() {
   document.documentElement.dataset.theme = state.theme;
+  document.documentElement.style.colorScheme = state.theme;
+  document.documentElement.style.background = state.theme === "dark" ? "#0a0a0c" : "#faf9f6";
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.content = document.documentElement.style.background;
   document.body.dataset.admin = state.adminIdentity ? "true" : "false";
+  document.body.dataset.adminEdit = (state.adminIdentity && state.editMode) ? "true" : "false";
+  renderAdminDock();
 }
 
-// Thin wrapper: the shared helper takes the admin token explicitly (read at call time, as before).
-function requestJson(path, options = {}) {
-  return requestJsonWithToken(path, options, state.adminToken);
+function renderAdminDock() {
+  qs("#admin-dock")?.remove();
+  if (!state.adminIdentity) return;
+  const dock = document.createElement("div");
+  dock.id = "admin-dock";
+  dock.className = `admin-dock ${state.editMode ? "is-active" : "is-preview"}`;
+  if (!state.editMode) {
+    dock.innerHTML = `
+      <div class="admin-dock-copy">
+        <strong>Admin</strong>
+        <span class="admin-preview-label">${state.lang === 'ko' ? '보기 모드' : 'Preview Mode'}</span>
+      </div>
+      <div class="admin-dock-separator"></div>
+      <button type="button" class="admin-dock-btn admin-mode-toggle js-admin-mode-toggle" title="Enable Edit Mode">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+        <span>${state.lang === 'ko' ? '편집 모드 ON' : 'Edit Mode ON'}</span>
+      </button>
+    `;
+  } else {
+    dock.innerHTML = `
+      <div class="admin-dock-copy">
+        <strong>${i18n().adminMode}</strong>
+        <span>${escapeHtml(state.adminIdentity.email)}</span>
+      </div>
+      <div class="admin-dock-separator"></div>
+      <div class="admin-dock-actions">
+        <button type="button" class="admin-dock-btn active admin-mode-toggle js-admin-mode-toggle" title="Disable Edit Mode">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          <span>${state.lang === 'ko' ? '편집 OFF' : 'Edit OFF'}</span>
+        </button>
+        <a href="/admin/dashboard.html" class="admin-dock-btn" style="text-decoration:none;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/></svg>
+          ${state.lang === 'ko' ? '대시보드' : 'Dashboard'}
+        </a>
+        <button type="button" class="admin-dock-btn js-admin-edit-exhibition">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+          ${i18n().adminEditExhibition}
+        </button>
+        <button type="button" class="admin-dock-btn js-admin-upload">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="17 8 12 3 7 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          ${i18n().adminUploadPhotos}
+        </button>
+        <div class="admin-dock-separator"></div>
+        <button type="button" class="admin-dock-btn danger js-admin-logout">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          ${state.lang === 'ko' ? '로그아웃' : 'Logout'}
+        </button>
+      </div>
+    `;
+  }
+  document.body.appendChild(dock);
 }
+
 
 async function verifyAdminSession() {
-  if (!state.adminToken) return;
+  if (!hasAccessTokenCookieMarker()) {
+    state.adminIdentity = null;
+    return;
+  }
   try {
     state.adminIdentity = await requestJson("/api/admin/me", { auth: true });
-  } catch {
-    state.adminToken = "";
+  } catch (error) {
     state.adminIdentity = null;
-    localStorage.removeItem(ADMIN_TOKEN_KEY);
   }
 }
 
@@ -120,14 +212,19 @@ async function bootAnalytics() {
   window.gtag("config", ga4Id);
 }
 
+function photoForExhibition(exhibition) {
+  if (exhibition.cover_photo_id) {
+    const cover = (exhibition.photos || []).find(p => p.id === exhibition.cover_photo_id);
+    if (cover && (cover.thumb_url || cover.webp_url)) return cover;
+  }
+  return (exhibition.photos || []).find((photo) => photo.thumb_url || photo.webp_url) || (exhibition.photos || [])[0] || null;
+}
+
 function buildPhotoCard(photo, title) {
   return `
-    <div class="photo-item admin-manageable" data-photo="${photo.webp_url}" data-meta="${escapeHtml(photo.lens || '')} ${escapeHtml(photo.shutter_speed || '')}">
+    <div class="photo-item admin-manageable" data-photo="${escapeHtml(photo.webp_url)}" data-meta="${escapeHtml(photo.lens || '')} ${escapeHtml(photo.shutter_speed || '')}">
       ${state.adminIdentity ? `<div class="admin-card-actions photo-actions"><button type="button" class="admin-mini-button danger js-admin-delete-photo" data-photo-id="${photo.id}">${i18n().adminDelete}</button></div>` : ""}
-      <img loading="lazy" src="${photo.thumb_url || photo.webp_url}" alt="${escapeHtml(title)}" />
-      <div class="photo-overlay">
-        <span class="photo-title">${escapeHtml(title)}</span>
-      </div>
+      <img ${imageDimensions(photo)} decoding="async" src="${escapeHtml(photo.thumb_url || photo.webp_url)}" alt="${escapeHtml(title)}" />
     </div>
   `;
 }
@@ -135,7 +232,17 @@ function buildPhotoCard(photo, title) {
 function exhibitionHtml(exhibition) {
   const title = state.lang === "en" ? exhibition.title_en : exhibition.title_ko;
   const description = state.lang === "en" ? exhibition.description_en : exhibition.description_ko;
-  const photos = [...exhibition.photos].reverse().map((photo) => buildPhotoCard(photo, title)).join("");
+  const photosHTML = [...(exhibition.photos || [])].reverse().map((photo) => buildPhotoCard(photo, title)).join("");
+  const photos = photosHTML || `<div style="grid-column: 1 / -1; padding: 40px 0; color: var(--muted);">${state.lang === 'ko' ? '아직 업로드된 사진이 없습니다.' : 'No photos available yet.'}</div>`;
+  
+  let locationStr = "";
+  if (exhibition.locations && exhibition.locations.length > 0) {
+    const locStrs = exhibition.locations.map(loc => formatPlace(loc.country_id, loc.city_ko, loc.city_en, state.lang)).filter(Boolean);
+    locationStr = locStrs.join(" · ");
+  } else if (exhibition.country_id) {
+    locationStr = formatPlace(exhibition.country_id, exhibition.city_ko, exhibition.city_en, state.lang);
+  }
+
   const cover = photoForExhibition(exhibition);
   const coverUrl = cover ? (cover.webp_url || cover.thumb_url) : "";
   const adminHeroActions = state.adminIdentity
@@ -171,18 +278,25 @@ function exhibitionHtml(exhibition) {
       <nav class="site-nav" id="site-nav">
         <a href="/gallery.html">Gallery</a>
         <a href="/exhibition.html" aria-current="page">Exhibition</a>
+        <a href="/map.html">Map</a>
         <a href="/about.html">About</a>
       </nav>
     </header>
     ${coverUrl ? `
     <section class="exhibition-hero">
       <div class="exhibition-hero-bg">
-        <img src="${coverUrl}" alt="${escapeHtml(title)}" />
+        <img fetchpriority="high" decoding="async" src="${escapeHtml(coverUrl)}" alt="${escapeHtml(title)}" />
         <div class="exhibition-hero-overlay"></div>
       </div>
       <div class="exhibition-hero-content shell">
         <p class="eyebrow">${statusLabel(exhibition.status)}</p>
         <h1 id="exhibition-page-title">${escapeHtml(title)}</h1>
+        ${locationStr ? `
+        <div class="exhibition-page-location">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          ${escapeHtml(locationStr)}
+        </div>
+        ` : ""}
         <p>${escapeHtml(description || exhibition.slug)}</p>
         ${adminHeroActions}
       </div>
@@ -192,6 +306,12 @@ function exhibitionHtml(exhibition) {
       <section class="page-hero">
         <p class="eyebrow">${statusLabel(exhibition.status)}</p>
         <h1 id="exhibition-page-title">${escapeHtml(title)}</h1>
+        ${locationStr ? `
+        <div class="exhibition-page-location">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          ${escapeHtml(locationStr)}
+        </div>
+        ` : ""}
         <p>${escapeHtml(description || exhibition.slug)}</p>
         ${adminHeroActions}
       </section>
@@ -242,6 +362,44 @@ function exhibitionHtml(exhibition) {
   `;
 }
 
+// ── Lightbox Pinch-to-Zoom State ──
+let lbZoomScale = 1;
+let lbZoomX = 0;
+let lbZoomY = 0;
+
+function resetLightboxZoom() {
+  lbZoomScale = 1;
+  lbZoomX = 0;
+  lbZoomY = 0;
+  const img = qs("#lightbox-image");
+  if (img) {
+    img.style.transform = '';
+    img.classList.remove('lightbox-zoomed');
+  }
+  const lb = qs("#lightbox");
+  if (lb) lb.classList.remove('lightbox-is-zoomed');
+}
+
+function applyLightboxZoom() {
+  const img = qs("#lightbox-image");
+  if (!img) return;
+  if (lbZoomScale <= 1) {
+    lbZoomScale = 1;
+    lbZoomX = 0;
+    lbZoomY = 0;
+    img.style.transform = '';
+    img.classList.remove('lightbox-zoomed');
+    qs("#lightbox")?.classList.remove('lightbox-is-zoomed');
+  } else {
+    const maxPan = (lbZoomScale - 1) * 150;
+    lbZoomX = Math.max(-maxPan, Math.min(maxPan, lbZoomX));
+    lbZoomY = Math.max(-maxPan, Math.min(maxPan, lbZoomY));
+    img.style.transform = `scale(${lbZoomScale}) translate(${lbZoomX / lbZoomScale}px, ${lbZoomY / lbZoomScale}px)`;
+    img.classList.add('lightbox-zoomed');
+    qs("#lightbox")?.classList.add('lightbox-is-zoomed');
+  }
+}
+
 function bindPageActions() {
   const lightbox = qs("#lightbox");
   const lightboxImage = qs("#lightbox-image");
@@ -249,7 +407,7 @@ function bindPageActions() {
   let photoButtons = [];
   let currentPhotoIndex = 0;
 
-  function openLightboxAt(index, direction) {
+  function openLightboxAt(index) {
     const btn = photoButtons[index];
     if (!btn) return;
     currentPhotoIndex = index;
@@ -257,6 +415,8 @@ function bindPageActions() {
     lightboxMeta.textContent = btn.dataset.meta;
     
     lightboxImage.style.animation = '';
+    // Reset zoom when navigating
+    resetLightboxZoom();
     
     const prevBtn = qs("#lightbox-prev");
     const nextBtn = qs("#lightbox-next");
@@ -264,9 +424,19 @@ function bindPageActions() {
     if (nextBtn) nextBtn.style.display = (index >= photoButtons.length - 1) ? "none" : "";
 
     lightbox.classList.remove("hidden");
+
+    if (index > 0 && photoButtons[index - 1]) {
+      const pImg = new Image();
+      pImg.src = photoButtons[index - 1].dataset.photo;
+    }
+    if (index < photoButtons.length - 1 && photoButtons[index + 1]) {
+      const nImg = new Image();
+      nImg.src = photoButtons[index + 1].dataset.photo;
+    }
   }
 
   function closeLightbox() {
+    resetLightboxZoom();
     lightbox.classList.add("hidden");
   }
 
@@ -296,42 +466,126 @@ function bindPageActions() {
     if (event.target === lightbox) closeLightbox();
   });
   qs("#lightbox-prev")?.addEventListener("click", () => {
-    if (currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1, 'prev');
+    if (currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1);
   });
   qs("#lightbox-next")?.addEventListener("click", () => {
-    if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
+    if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1);
   });
-  document.addEventListener("keydown", (event) => {
+  if (window._exhibitionKeydownHandler) {
+    document.removeEventListener("keydown", window._exhibitionKeydownHandler);
+  }
+  window._exhibitionKeydownHandler = (event) => {
+    if (event.repeat) return;
+    const lightbox = qs("#lightbox");
     if (!lightbox || lightbox.classList.contains("hidden")) return;
+    
     if (event.key === "Escape") closeLightbox();
-    if (event.key === "ArrowLeft" && currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1, 'prev');
-    if (event.key === "ArrowRight" && currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1, 'next');
-  });
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      if (currentPhotoIndex > 0) openLightboxAt(currentPhotoIndex - 1);
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      if (currentPhotoIndex < photoButtons.length - 1) openLightboxAt(currentPhotoIndex + 1);
+    }
+  };
+  document.addEventListener("keydown", window._exhibitionKeydownHandler);
 
-  // Touch Swipe Gestures for Lightbox
+  // Touch Gestures for Lightbox: Swipe + Pinch-to-Zoom + Double-tap
   let touchStartX = 0;
   let touchStartY = 0;
+  let pinchStartDist = 0;
+  let pinchStartScale = 1;
+  let isPinching = false;
+  let panStartX = 0;
+  let panStartY = 0;
+  let panStartZoomX = 0;
+  let panStartZoomY = 0;
+  let lastTapTime = 0;
+
+  function getTouchDist(touches) {
+    const dx = touches[0].clientX - touches[1].clientX;
+    const dy = touches[0].clientY - touches[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
   if (lightbox) {
     lightbox.addEventListener("touchstart", (e) => {
-      touchStartX = e.touches[0].clientX;
-      touchStartY = e.touches[0].clientY;
-    }, { passive: true });
+      if (e.touches.length === 2) {
+        isPinching = true;
+        pinchStartDist = getTouchDist(e.touches);
+        pinchStartScale = lbZoomScale;
+        e.preventDefault();
+      } else if (e.touches.length === 1) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        panStartX = e.touches[0].clientX;
+        panStartY = e.touches[0].clientY;
+        panStartZoomX = lbZoomX;
+        panStartZoomY = lbZoomY;
+      }
+    }, { passive: false });
+
+    lightbox.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && isPinching) {
+        const dist = getTouchDist(e.touches);
+        lbZoomScale = Math.max(1, Math.min(5, pinchStartScale * (dist / pinchStartDist)));
+        applyLightboxZoom();
+        e.preventDefault();
+      } else if (e.touches.length === 1 && lbZoomScale > 1) {
+        const dx = e.touches[0].clientX - panStartX;
+        const dy = e.touches[0].clientY - panStartY;
+        lbZoomX = panStartZoomX + dx;
+        lbZoomY = panStartZoomY + dy;
+        applyLightboxZoom();
+        e.preventDefault();
+      }
+    }, { passive: false });
 
     lightbox.addEventListener("touchend", (e) => {
-      const touchEndX = e.changedTouches[0].clientX;
-      const touchEndY = e.changedTouches[0].clientY;
-      const diffX = touchEndX - touchStartX;
-      const diffY = touchEndY - touchStartY;
+      if (isPinching) {
+        isPinching = false;
+        if (lbZoomScale <= 1.05) resetLightboxZoom();
+        return;
+      }
 
-      // Ensure the swipe is horizontal and meets a minimum swipe threshold (50px)
-      if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
-        if (diffX > 0 && currentPhotoIndex > 0) {
-          openLightboxAt(currentPhotoIndex - 1, 'prev');
-        } else if (diffX < 0 && currentPhotoIndex < photoButtons.length - 1) {
-          openLightboxAt(currentPhotoIndex + 1, 'next');
+      const now = Date.now();
+      if (now - lastTapTime < 300 && e.changedTouches.length === 1) {
+        e.preventDefault();
+        if (lbZoomScale > 1) {
+          resetLightboxZoom();
+        } else {
+          lbZoomScale = 2.5;
+          const img = qs("#lightbox-image");
+          if (img) {
+            const rect = img.getBoundingClientRect();
+            const tapX = e.changedTouches[0].clientX;
+            const tapY = e.changedTouches[0].clientY;
+            lbZoomX = (rect.left + rect.width / 2 - tapX) * 1.2;
+            lbZoomY = (rect.top + rect.height / 2 - tapY) * 1.2;
+          }
+          applyLightboxZoom();
+        }
+        lastTapTime = 0;
+        return;
+      }
+      lastTapTime = now;
+
+      if (lbZoomScale <= 1) {
+        const touchEndX = e.changedTouches[0].clientX;
+        const touchEndY = e.changedTouches[0].clientY;
+        const diffX = touchEndX - touchStartX;
+        const diffY = touchEndY - touchStartY;
+
+        if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
+          if (diffX > 0 && currentPhotoIndex > 0) {
+            openLightboxAt(currentPhotoIndex - 1);
+          } else if (diffX < 0 && currentPhotoIndex < photoButtons.length - 1) {
+            openLightboxAt(currentPhotoIndex + 1);
+          }
         }
       }
-    }, { passive: true });
+    }, { passive: false });
   }
   bindFooterLoginTrigger(() => state.adminIdentity, openLoginModal);
 }
@@ -362,7 +616,7 @@ function setupRevealHeader() {
 function openAdminModal(title, body) {
   qs("#admin-modal-content").innerHTML = `
     <header class="admin-modal-header">
-      <p class="eyebrow">Admin Mode</p>
+      <p class="eyebrow">${i18n().adminMode}</p>
       <h2>${escapeHtml(title)}</h2>
     </header>
     ${body}
@@ -380,46 +634,46 @@ function exhibitionFormHtml() {
     <form id="admin-exhibition-form" class="admin-form">
       <div class="admin-form-row">
         <div class="admin-field">
-          <label class="admin-field-label">Title (KO)</label>
+          <label class="admin-field-label">${i18n().fieldTitleKo}</label>
           <input class="admin-field-input" name="title_ko" value="${escapeHtml(ex.title_ko)}" placeholder="${state.lang === 'ko' ? '한국어 제목' : 'Korean title'}" required />
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Title (EN)</label>
+          <label class="admin-field-label">${i18n().fieldTitleEn}</label>
           <input class="admin-field-input" name="title_en" value="${escapeHtml(ex.title_en)}" placeholder="English title" required />
         </div>
       </div>
       <div class="admin-form-row triple">
         <div class="admin-field">
-          <label class="admin-field-label">Slug</label>
+          <label class="admin-field-label">${i18n().fieldSlug}</label>
           <input class="admin-field-input" name="slug" value="${escapeHtml(ex.slug)}" placeholder="my-exhibition" pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$" required />
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Status</label>
+          <label class="admin-field-label">${i18n().fieldStatus}</label>
           <select class="admin-field-input" name="status">
-            ${["ACTIVE", "ENDED", "HIDDEN"].map((s) => `<option value="${s}" ${ex.status === s ? "selected" : ""}>${s}</option>`).join("")}
+            ${["ACTIVE", "ENDED", "HIDDEN"].map((s) => `<option value="${s}" ${ex.status === s ? "selected" : ""}>${statusLabel(s)}</option>`).join("")}
           </select>
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Show in Gallery</label>
+          <label class="admin-field-label">${i18n().fieldGallery}</label>
           <select class="admin-field-input" name="show_in_gallery">
-            <option value="true" ${ex.show_in_gallery ? "selected" : ""}>Yes</option>
-            <option value="false" ${!ex.show_in_gallery ? "selected" : ""}>No</option>
+            <option value="true" ${ex.show_in_gallery ? "selected" : ""}>${i18n().valueShow}</option>
+            <option value="false" ${!ex.show_in_gallery ? "selected" : ""}>${i18n().valueHide}</option>
           </select>
         </div>
       </div>
       <div class="admin-form-row">
         <div class="admin-field">
-          <label class="admin-field-label">Sort Order</label>
+          <label class="admin-field-label">${i18n().fieldSortOrder}</label>
           <input class="admin-field-input" name="sort_order" type="number" min="0" value="${escapeHtml(String(ex.sort_order))}" placeholder="${state.lang === 'ko' ? '자동' : 'Auto'}" required />
         </div>
       </div>
       <div class="admin-form-row">
         <div class="admin-field">
-          <label class="admin-field-label">Description (KO)</label>
+          <label class="admin-field-label">${i18n().fieldDescriptionKo}</label>
           <textarea class="admin-field-input" name="description_ko" rows="3" placeholder="${state.lang === 'ko' ? '한국어 설명' : 'Korean description'}">${escapeHtml(ex.description_ko || "")}</textarea>
         </div>
         <div class="admin-field">
-          <label class="admin-field-label">Description (EN)</label>
+          <label class="admin-field-label">${i18n().fieldDescriptionEn}</label>
           <textarea class="admin-field-input" name="description_en" rows="3" placeholder="English description">${escapeHtml(ex.description_en || "")}</textarea>
         </div>
       </div>
@@ -444,12 +698,12 @@ function uploadFormHtml() {
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><polyline points="17 8 12 3 7 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         <p>${i18n().uploadDrop}</p>
         <span>${i18n().uploadSupport}</span>
-        <input id="admin-upload-input" name="files" type="file" accept="image/*" multiple required style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
+        <input id="admin-upload-input" name="files" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple required style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
       </div>
       <div id="admin-upload-preview" class="admin-upload-preview"></div>
       <div id="admin-upload-progress-wrap" style="display:none;margin-bottom:16px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span style="font-size:12px;font-weight:600;color:var(--muted);">Uploading...</span>
+          <span style="font-size:12px;font-weight:600;color:var(--muted);">${i18n().uploadWait}</span>
           <span id="admin-upload-progress-label" style="font-size:12px;font-weight:700;color:var(--ink);">0%</span>
         </div>
         <div style="height:4px;background:var(--surface-2);border-radius:100px;overflow:hidden;">
@@ -465,14 +719,8 @@ function uploadFormHtml() {
 
 function openLoginModal() {
   openAdminModal(
-    "Hidden Login",
-    `
-      <form id="admin-login-form" class="admin-form">
-        <label><span>Email</span><input name="email" type="email" required /></label>
-        <label><span>Password</span><input name="password" type="password" required /></label>
-        <button type="submit" class="button">Login</button>
-      </form>
-    `
+    i18n().adminLogin,
+    loginFormHtml(i18n())
   );
 }
 
@@ -482,16 +730,16 @@ async function refreshCurrentExhibition() {
 
 async function handleLogin(form) {
   const formData = new FormData(form);
-  const result = await requestJson("/api/admin/auth/login", {
+  await requestJson("/api/admin/auth/login", {
     method: "POST",
     body: JSON.stringify({
       email: formData.get("email"),
       password: formData.get("password"),
     }),
   });
-  state.adminToken = result.access_token;
-  localStorage.setItem(ADMIN_TOKEN_KEY, state.adminToken);
   await verifyAdminSession();
+  if (!state.adminIdentity) throw new Error(i18n().errNetwork);
+  closeAdminModal();
   await refreshCurrentExhibition();
 }
 
@@ -505,6 +753,7 @@ async function handleEdit(form) {
     auth: true,
     body: JSON.stringify(payload),
   });
+  closeAdminModal();
   await refreshCurrentExhibition();
 }
 
@@ -524,7 +773,6 @@ async function handleUpload(form) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/api/admin/exhibitions/${state.exhibition.id}/photos`);
-    xhr.setRequestHeader("Authorization", `Bearer ${state.adminToken}`);
     xhr.upload.addEventListener("progress", (e) => {
       if (!e.lengthComputable) return;
       const pct = Math.round((e.loaded / e.total) * 100);
@@ -577,10 +825,21 @@ function bindAdminActions() {
       return;
     }
     try {
-      if (event.target.closest(".js-admin-edit-exhibition")) {
-        openAdminModal("Edit Exhibition", exhibitionFormHtml());
+      if (event.target.closest(".js-admin-mode-toggle")) {
+        state.editMode = !state.editMode;
+        localStore.setItem("c2gno.admin.editMode", state.editMode ? "true" : "false");
+        applyPreferences();
+        return;
+      } else if (event.target.closest(".js-admin-logout")) {
+        await requestJson("/api/admin/auth/logout", { method: "POST", auth: true });
+        state.adminIdentity = null;
+        applyPreferences();
+        return;
+      } else if (event.target.closest(".js-admin-edit-exhibition")) {
+        openAdminModal(i18n().adminEditExhibition, exhibitionFormHtml());
       } else if (event.target.closest(".js-admin-upload")) {
-        openAdminModal("Upload Photos", uploadFormHtml());
+        openAdminModal(i18n().adminUploadPhotos, uploadFormHtml());
+        // File preview on selection
         bindUploadPreview();
       } else if (event.target.closest(".js-admin-delete-exhibition")) {
         await deleteExhibition();
@@ -596,16 +855,16 @@ function bindAdminActions() {
     try {
       if (event.target.matches("#admin-login-form")) {
         event.preventDefault();
-        await handleLogin(event.target);
+        await submitOnce(event.target, () => handleLogin(event.target));
       }
       if (event.target.matches("#admin-exhibition-form")) {
         event.preventDefault();
-        await handleEdit(event.target);
+        await submitOnce(event.target, () => handleEdit(event.target));
       }
       if (event.target.matches("#admin-upload-form")) {
         event.preventDefault();
         try {
-          await handleUpload(event.target);
+          await submitOnce(event.target, () => handleUpload(event.target));
         } catch (uploadError) {
           window.alert(uploadError.message);
         }
@@ -618,25 +877,46 @@ function bindAdminActions() {
 
 async function fetchHiddenExhibitionForAdmin() {
   if (!state.adminIdentity) return null;
-  const exhibitions = await requestJson("/api/admin/exhibitions", { auth: true }).catch(() => []);
+  const exhibitions = await requestJson("/api/admin/exhibitions", { auth: true });
+  if (!Array.isArray(exhibitions)) throw new Error(i18n().notFound);
   return exhibitions.find((item) => item.slug === slug) || null;
 }
 
 const masonryObserver = createMasonryObserver();
 
-const revealObserver = createRevealObserver();
 
 async function loadExhibition() {
-  let exhibition = await requestJson(`/api/public/exhibitions/${slug}`).catch(() => null);
-  if (!exhibition) {
-    exhibition = await fetchHiddenExhibitionForAdmin();
-  }
-  if (!exhibition) {
-    qs("#visitor-app").innerHTML = `<p>${i18n().notFound}</p>`;
-    return;
+  const root = qs('#visitor-app');
+  if (!root) return;
+  clearNotice(root);
+  let exhibition;
+  try {
+    exhibition = await requestJson(`/api/public/exhibitions/${encodeURIComponent(slug)}`);
+  } catch (error) {
+    if (error.status === 404 && state.adminIdentity) {
+      try {
+        exhibition = await fetchHiddenExhibitionForAdmin();
+      } catch (adminError) {
+        showNotice(root, adminError.message, loadExhibition);
+        return;
+      }
+    }
+    if (!exhibition) {
+      showNotice(root, error.status === 404 ? i18n().notFound : error.message, error.status === 404 ? null : loadExhibition);
+      if (!root.querySelector('.recovery-link')) {
+        const link = document.createElement('a');
+        link.className = 'recovery-link';
+        link.href = '/exhibition.html';
+        link.textContent = state.lang === 'ko' ? '전시 목록으로 돌아가기' : 'Back to exhibitions';
+        root.appendChild(link);
+      }
+      return;
+    }
   }
   state.exhibition = exhibition;
-  qs("#visitor-app").innerHTML = exhibitionHtml(exhibition);
+  clearReveals(root);
+  root.querySelectorAll("#feed-grid img").forEach(img => masonryObserver.unobserve(img));
+  root.innerHTML = exhibitionHtml(exhibition);
   applyPreferences();
   bindPageActions();
   setupHamburger(i18n);
@@ -646,17 +926,20 @@ async function loadExhibition() {
   qs("#visitor-app").querySelectorAll("#feed-grid .photo-item").forEach((card) => {
     const img = card.querySelector("img");
     if (!img) return;
-    img.addEventListener("load", () => {
-      img.classList.add("loaded");
-      setMasonrySpan(card);
-    }, { once: true });
+    if (!img.complete) {
+      img.addEventListener("load", () => {
+        setMasonrySpan(card);
+      }, { once: true });
+    }
+    setMasonrySpan(card);
     masonryObserver.observe(img);
-    revealObserver.observe(card);
   });
+  flushMasonry();
+  await revealExhibition(root);
 }
 
 async function init() {
-  state.lang = localStorage.getItem(LANG_KEY) || "ko";
+  state.lang = localStore.getItem("c2gno.lang") || "ko";
   applyPreferences();
   bindAdminActions();
   await verifyAdminSession();
@@ -666,3 +949,10 @@ async function init() {
 }
 
 init();
+
+window.addEventListener("pageshow", async (event) => {
+  if (!event.persisted) return;
+  await verifyAdminSession();
+  applyPreferences();
+  await loadExhibition();
+});

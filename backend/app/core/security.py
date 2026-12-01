@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import os
+from uuid import uuid4
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -31,10 +32,15 @@ def create_access_token(subject: str, expires_minutes: int = 60 * 8) -> str:
         "sub": subject,
         "iat": now,
         "exp": now + timedelta(minutes=expires_minutes),
+        "jti": uuid4().hex,
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
 def decode_access_token(token: str) -> dict:
     settings = get_settings()
-    return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm], options={"require": ["sub", "exp", "iat"]})
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()

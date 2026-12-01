@@ -2,12 +2,15 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Settings | c2gno Admin</title>
-    <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" type="text/css" />
+    <link rel="stylesheet" href="styles.css?v=20260910" />
     <script>
       (function() {
-        var theme = localStorage.getItem('c2gno.theme') || 'light';
+        var theme = 'light';
+        try { theme = localStorage.getItem('c2gno.theme') || 'light'; } catch (_) {}
         document.documentElement.setAttribute('data-theme', theme);
       })();
     </script>
@@ -30,15 +33,24 @@
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </button>
-          <a href="dashboard.html" class="btn btn-ghost btn-sm" title="대시보드로 돌아가기">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="9 22 9 12 15 12 15 22" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            대시보드
+          <a href="/" target="_blank" rel="noopener noreferrer" class="btn-icon" title="본 사이트 열기" aria-label="본 사이트 열기">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <polyline points="9 22 9 12 15 12 15 22" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
           </a>
-          <button id="logout-button" class="btn btn-ghost btn-sm">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+          <a href="dashboard.html" class="btn-icon" title="대시보드로 돌아가기" aria-label="대시보드로 돌아가기">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="14" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="14" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="3" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </a>
+          <button id="logout-button" class="btn-icon" title="로그아웃" aria-label="로그아웃">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-            로그아웃
           </button>
         </div>
       </div>
@@ -60,6 +72,7 @@
             백업 및 복구
           </button>
         </div>
+        <div id="settings-load-state" class="admin-list-state" role="status" aria-live="polite">설정을 불러오는 중...</div>
 
         <!-- Tab: Bot Settings -->
         <div class="admin-tab-panel active" id="tab-bot-settings">
@@ -75,7 +88,7 @@
           </div>
           
           <form id="bot-settings-form" class="grid-form" style="width: 100%; margin-top: 20px; align-items: start;">
-            <div style="padding: 16px; background: var(--bg-box); border: 1px solid var(--border); border-radius: 8px;">
+            <div style="padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm);">
               <h3 style="margin-top:0; margin-bottom:16px; font-size:14px;">알림 항목</h3>
               
               <label class="toggle-row" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
@@ -111,7 +124,7 @@
               </label>
             </div>
 
-            <div style="padding: 16px; background: var(--bg-box); border: 1px solid var(--border); border-radius: 8px;">
+            <div style="padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm);">
               <h3 style="margin-top:0; margin-bottom:16px; font-size:14px;">주간 보고서 발송 시간 설정</h3>
               <div style="display: flex; gap: 12px;">
                 <label style="flex:1;">
@@ -141,7 +154,7 @@
             </div>
 
             <div class="wide">
-              <button type="submit" class="btn btn-primary" style="width: 100%;">저장 및 설정 적용</button>
+              <button type="submit" class="btn btn-primary" style="width: 100%;" disabled>저장 및 설정 적용</button>
             </div>
           </form>
         </div>
@@ -162,7 +175,7 @@
           </div>
           
           <form id="auto-backup-form" style="width: 100%; margin-top: 20px;">
-            <div style="padding: 16px; background: var(--bg-box); border: 1px solid var(--border); border-radius: 8px;">
+            <div style="padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm);">
               <h3 style="margin-top:0; margin-bottom:16px; font-size:14px;">자동 백업 설정</h3>
               <label class="toggle-row" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
                 <span>자동 백업 사용</span>
@@ -198,23 +211,23 @@
               </div>
             </div>
             <div class="wide">
-              <button type="submit" class="btn btn-secondary" style="width: 100%;">자동 백업 설정 저장</button>
+              <button type="submit" class="btn btn-secondary" style="width: 100%;" disabled>자동 백업 설정 저장</button>
             </div>
           </form>
           <div class="admin-toolbar" style="margin-top:20px;">
-             <p style="color:var(--text-secondary); font-size:13px; margin:0;">
+             <p style="color:var(--muted); font-size:13px; margin:0;">
                 <strong style="color:var(--danger)">주의:</strong> 복구를 진행하면 현재의 데이터베이스와 모든 미디어 파일이 백업 시점으로 완전히 덮어쓰기 되며, 이후 업로드된 파일들은 복구할 수 없습니다.
              </p>
           </div>
-          <div style="background:var(--bg-box); border:1px solid var(--border); border-radius:8px; overflow:hidden;">
+          <div style="background:var(--surface-2); border:1px solid var(--line); border-radius:var(--radius-sm); overflow:hidden;">
             <div style="overflow-x:auto;">
-              <table class="admin-table" style="width:100%; border-collapse:collapse; text-align:left; min-width: 600px;">
+              <table class="admin-table backup-table" style="width:100%; border-collapse:collapse; text-align:left;">
                 <thead>
-                  <tr style="border-bottom:1px solid var(--border); background:var(--bg-body);">
-                    <th style="padding:12px 16px; font-weight:500; color:var(--text-secondary);">파일명</th>
-                    <th style="padding:12px 16px; font-weight:500; color:var(--text-secondary);">크기</th>
-                    <th style="padding:12px 16px; font-weight:500; color:var(--text-secondary);">생성 일시</th>
-                    <th style="padding:12px 16px; font-weight:500; color:var(--text-secondary); text-align:right;">작업</th>
+                  <tr style="border-bottom:1px solid var(--line); background:var(--surface-2);">
+                    <th style="padding:12px 16px; font-weight:500; color:var(--muted);">파일명</th>
+                    <th style="padding:12px 16px; font-weight:500; color:var(--muted);">크기</th>
+                    <th style="padding:12px 16px; font-weight:500; color:var(--muted);">생성 일시</th>
+                    <th style="padding:12px 16px; font-weight:500; color:var(--muted); text-align:right;">작업</th>
                   </tr>
                 </thead>
                 <tbody id="backup-list">
@@ -229,6 +242,6 @@
 
     </main>
 
-    <script type="module" src="settings.js"></script>
+    <script type="module" src="settings.js?v=20261003"></script>
   </body>
 </html>

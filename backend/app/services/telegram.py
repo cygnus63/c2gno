@@ -1,16 +1,23 @@
 import logging
+from html import escape
 import httpx
+from sqlalchemy import select
 from ..core.database import db_context
+from ..models import SiteContent
 from ..core.config import get_settings
-from .site_content import get_content_row
 
 logger = logging.getLogger(__name__)
 
+def alert_text(value: str) -> str:
+    """Bound untrusted fields before escaping, keeping HTML entities intact."""
+    return escape(value[:255] + ("…" if len(value) > 255 else ""))
+
+
 def get_system_setting(db, key: str, default: str = "") -> str:
-    row = get_content_row(db, key)
+    row = db.execute(select(SiteContent).where(SiteContent.key == key)).scalar_one_or_none()
     return row.value_en if row else default
 
-async def send_telegram_message(text: str, message_type: str = None) -> None:
+async def send_telegram_message(text: str, message_type: str | None = None) -> None:
     with db_context() as db:
         
         if message_type == "login" and get_system_setting(db, "system.alert_login", "true") != "true":
@@ -48,9 +55,9 @@ async def send_telegram_message(text: str, message_type: str = None) -> None:
 async def send_attack_alert(ip: str, path: str, reason: str) -> None:
     message = (
         f"🚨 <b>Security Alert</b>\n\n"
-        f"<b>IP:</b> {ip}\n"
-        f"<b>Path:</b> {path}\n"
-        f"<b>Reason:</b> {reason}\n"
+        f"<b>IP:</b> {alert_text(ip)}\n"
+        f"<b>Path:</b> {alert_text(path)}\n"
+        f"<b>Reason:</b> {alert_text(reason)}\n"
     )
     await send_telegram_message(message, "attack")
 
@@ -58,19 +65,22 @@ async def send_login_alert(email: str, success: bool, ip: str) -> None:
     status = "✅ Success" if success else "❌ Failed"
     message = (
         f"🔐 <b>Admin Login Attempt</b>\n\n"
-        f"<b>Email:</b> {email}\n"
+        f"<b>Email:</b> {alert_text(email)}\n"
         f"<b>Status:</b> {status}\n"
-        f"<b>IP:</b> {ip}\n"
+        f"<b>IP:</b> {alert_text(ip)}\n"
     )
     await send_telegram_message(message, "login")
 
+from .ua_parser import parse_user_agent
+
 async def send_visitor_alert(ip: str, path: str, user_agent: str, is_bot: bool) -> None:
     bot_status = "🤖 Bot" if is_bot else "👤 Human"
+    parsed_ua = parse_user_agent(user_agent)
     message = (
         f"👀 <b>New Visitor Logged</b>\n\n"
-        f"<b>IP:</b> {ip}\n"
-        f"<b>Path:</b> {path}\n"
+        f"<b>IP:</b> {alert_text(ip)}\n"
+        f"<b>Path:</b> {alert_text(path)}\n"
         f"<b>Type:</b> {bot_status}\n"
-        f"<b>Agent:</b> {user_agent}\n"
+        f"<b>Agent:</b> {alert_text(parsed_ua)}\n"
     )
     await send_telegram_message(message, "visitor")

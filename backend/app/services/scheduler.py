@@ -1,65 +1,93 @@
-import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, UTC
-
+from datetime import timedelta
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from ..core.database import db_context
-from ..models import VisitorLog
-from .backup import create_backup
-from .site_content import get_content_row
-from .telegram import send_telegram_message
+from ..models import SiteContent, VisitorLog, utcnow_naive
+from .telegram import alert_text, send_telegram_message
 
 logger = logging.getLogger(__name__)
 
 
-# ── Schedule configuration (stored in SiteContent "system.*" keys) ──────────
+_VALID_CRON_DAYS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 
 
-@dataclass
-class ScheduleConfig:
-    day: str
-    hour: int
-    ab_enabled: bool
-    ab_day: str
-    ab_hour: int
+@dataclass(frozen=True)
+class SchedulerConfig:
+    weekly_report_day: str = "mon"
+    weekly_report_hour: int = 9
+    auto_backup_enabled: bool = False
+    auto_backup_day: str = "sun"
+    auto_backup_hour: int = 3
 
 
-def load_schedule_config(db: Session) -> ScheduleConfig:
-    day_row = get_content_row(db, "system.weekly_report_day")
-    hour_row = get_content_row(db, "system.weekly_report_hour")
-    day = day_row.value_en if day_row and day_row.value_en else "mon"
-    hour = int(hour_row.value_en) if hour_row and hour_row.value_en and hour_row.value_en.isdigit() else 9
-
-    ab_enabled_row = get_content_row(db, "system.auto_backup")
-    ab_day_row = get_content_row(db, "system.auto_backup_day")
-    ab_hour_row = get_content_row(db, "system.auto_backup_hour")
-
-    ab_enabled = ab_enabled_row.value_en == "true" if ab_enabled_row else False
-    ab_day = ab_day_row.value_en if ab_day_row and ab_day_row.value_en else "sun"
-    ab_hour = int(ab_hour_row.value_en) if ab_hour_row and ab_hour_row.value_en and ab_hour_row.value_en.isdigit() else 3
-
-    return ScheduleConfig(day=day, hour=hour, ab_enabled=ab_enabled, ab_day=ab_day, ab_hour=ab_hour)
+def _content_value(db: Session, key: str, default: str) -> str:
+    row = db.execute(select(SiteContent).where(SiteContent.key == key)).scalar_one_or_none()
+    return row.value_en if row and row.value_en else default
 
 
-def apply_schedule(scheduler, config: ScheduleConfig) -> None:
-    """(Re)register cron jobs. Idempotent: jobs are replaced by id; auto backup is removed when disabled."""
-    scheduler.add_job(send_weekly_report, 'cron', day_of_week=config.day, hour=config.hour, minute=0, id='weekly_report', replace_existing=True)
-    if config.ab_enabled:
-        scheduler.add_job(auto_backup_job, 'cron', day_of_week=config.ab_day, hour=config.ab_hour, minute=0, id='auto_backup', replace_existing=True)
-    else:
-        if scheduler.get_job('auto_backup'):
-            scheduler.remove_job('auto_backup')
+def _cron_day(db: Session, key: str, default: str) -> str:
+    value = _content_value(db, key, default).lower()
+    return value if value in _VALID_CRON_DAYS else default
 
 
-# ── Jobs ─────────────────────────────────────────────────────────────────────
+def _cron_hour(db: Session, key: str, default: int) -> int:
+    value = _content_value(db, key, str(default))
+    try:
+        hour = int(value)
+    except ValueError:
+        return default
+    return hour if 0 <= hour <= 23 else default
+
+
+def load_scheduler_config(db: Session) -> SchedulerConfig:
+    return SchedulerConfig(
+        weekly_report_day=_cron_day(db, "system.weekly_report_day", "mon"),
+        weekly_report_hour=_cron_hour(db, "system.weekly_report_hour", 9),
+        auto_backup_enabled=_content_value(db, "system.auto_backup", "false").lower() == "true",
+        auto_backup_day=_cron_day(db, "system.auto_backup_day", "sun"),
+        auto_backup_hour=_cron_hour(db, "system.auto_backup_hour", 3),
+    )
+
+
+def configure_scheduler(scheduler, config: SchedulerConfig) -> None:
+    scheduler.add_job(
+        send_weekly_report,
+        "cron",
+        day_of_week=config.weekly_report_day,
+        hour=config.weekly_report_hour,
+        minute=0,
+        id="weekly_report",
+        replace_existing=True,
+    )
+    if config.auto_backup_enabled:
+        scheduler.add_job(
+            auto_backup_job,
+            "cron",
+            day_of_week=config.auto_backup_day,
+            hour=config.auto_backup_hour,
+            minute=0,
+            id="auto_backup",
+            replace_existing=True,
+        )
+    elif scheduler.get_job("auto_backup"):
+        scheduler.remove_job("auto_backup")
+
+    scheduler.add_job(
+        clean_old_visitor_logs,
+        "cron",
+        hour=4,
+        minute=0,
+        id="clean_visitor_logs",
+        replace_existing=True,
+    )
 
 
 async def send_weekly_report() -> None:
     logger.info("Generating weekly traffic report...")
-    now = datetime.now(UTC).replace(tzinfo=None)
+    now = utcnow_naive()
     one_week_ago = now - timedelta(days=7)
 
     total_visits = 0
@@ -75,7 +103,7 @@ async def send_weekly_report() -> None:
             # Query bot visits in the last week
             bot_visits_query = select(func.count(VisitorLog.id)).where(
                 VisitorLog.created_at >= one_week_ago,
-                VisitorLog.is_bot == True
+                VisitorLog.is_bot.is_(True),
             )
             bot_visits = db.execute(bot_visits_query).scalar() or 0
 
@@ -94,23 +122,36 @@ async def send_weekly_report() -> None:
     report_message = (
         f"📊 <b>Weekly Traffic Report</b>\n"
         f"<i>{one_week_ago.strftime('%Y-%m-%d')} to {now.strftime('%Y-%m-%d')}</i>\n\n"
-        f"<b>Total Visits:</b> {total_visits}\n"
+        f"<b>Recorded Visits (sampled):</b> {total_visits}\n"
         f"<b>Unique Visitors (IPs):</b> {unique_ips}\n"
         f"<b>Human Visits:</b> {human_visits}\n"
         f"<b>Bot Visits:</b> {bot_visits}\n"
     )
 
-    await send_telegram_message(report_message)
+    await send_telegram_message(report_message, "weekly")
     logger.info("Weekly traffic report sent.")
 
 async def auto_backup_job() -> None:
     logger.info("Running automatic backup...")
     try:
-        loop = asyncio.get_event_loop()
-        filename = await loop.run_in_executor(None, create_backup)
+        from .backup import create_backup
+        import asyncio
+        filename = await asyncio.to_thread(create_backup)
         logger.info(f"Automatic backup created: {filename}")
-        
-        await send_telegram_message(f"✅ <b>Auto Backup Successful</b>\n\nBackup file <code>{filename}</code> has been created successfully.")
+        await send_telegram_message(f"✅ <b>Auto Backup Successful</b>\n\nBackup file <code>{alert_text(filename)}</code> has been created successfully.")
     except Exception as e:
         logger.error(f"Error creating automatic backup: {e}")
-        await send_telegram_message(f"❌ <b>Auto Backup Failed</b>\n\nAn error occurred during automatic backup:\n<code>{e}</code>")
+        await send_telegram_message(f"❌ <b>Auto Backup Failed</b>\n\nAn error occurred during automatic backup:\n<code>{alert_text(str(e))}</code>")
+
+async def clean_old_visitor_logs() -> None:
+    logger.info("Cleaning up old visitor logs...")
+    try:
+        now = utcnow_naive()
+        cutoff = now - timedelta(days=30)
+        with db_context() as db:
+            from sqlalchemy import delete
+            stmt = delete(VisitorLog).where(VisitorLog.created_at < cutoff)
+            db.execute(stmt)
+            db.commit()
+    except Exception as e:
+        logger.error(f"Error cleaning old logs: {e}")

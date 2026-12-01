@@ -2,30 +2,72 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status, UploadFile
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import selectinload, Session
 
 from ...core.database import get_db
 from ...core.deps import get_current_admin
+from ...core.limiter import limiter
 from ...models import Admin, Exhibition, Photo, ProcessingStatus
 from ...schemas import PhotoRead, PhotoStatusResponse
 from ...services.exhibitions import get_exhibition_with_photos, repair_exhibition_cover
 from ...services.photos import delete_photo_assets, process_photo_job
+from ...services.serializers import serialize_photo
+
 
 router = APIRouter()
 
 
-async def _enqueue_photo_uploads(
+ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png"}
+
+
+def _image_extension(filename: str | None) -> str:
+    if not filename or "." not in filename:
+        return ""
+    return filename.rsplit(".", 1)[-1].lower()
+
+
+def _validate_image_uploads(files: list[UploadFile]) -> None:
+    for file in files:
+        ext = _image_extension(file.filename)
+        if ext not in ALLOWED_IMAGE_EXTENSIONS:
+            label = ext or "unknown"
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported file type: {label}")
+        if file.size is not None and file.size > 20 * 1024 * 1024:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File size exceeds 20MB")
+
+
+async def _photo_files_from_request(request: Request) -> list[UploadFile]:
+    try:
+        form = await request.form()
+        upload_list = [v for k in form for v in form.getlist(k) if hasattr(v, "filename") and hasattr(v, "read")]
+    except Exception:
+        form = {}
+        upload_list = []
+
+    if not upload_list:
+        headers_info = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "content-length")}
+        try:
+            form_info = {k: [str(v) for v in form.getlist(k)] for k in form}
+        except Exception:
+            form_info = "Could not parse form data"
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"No photo files found in request. [Headers: {headers_info}] [Form Keys: {form_info}]",
+        )
+
+    return upload_list
+
+
+async def _queue_photo_uploads(
+    *,
     files: list[UploadFile],
     exhibition_id: int | None,
     background_tasks: BackgroundTasks,
     db: Session,
-):
-    """Create PENDING Photo rows and schedule background processing for each uploaded file.
-
-    Returns a single `{"photo_id", "processing_status"}` dict for one file, else `{"items": [...]}`.
-    """
+) -> dict:
+    _validate_image_uploads(files)
     accepted: list[dict] = []
     for file in files:
         content = await file.read()
@@ -52,10 +94,11 @@ async def _enqueue_photo_uploads(
 
 
 @router.post("/exhibitions/{exhibition_id}/photos", status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("20/minute")
 async def upload_photo(
     exhibition_id: int,
     background_tasks: BackgroundTasks,
-    files: list[UploadFile] = File(...),
+    request: Request,
     _: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
@@ -63,18 +106,33 @@ async def upload_photo(
     if not exhibition:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
 
-    return await _enqueue_photo_uploads(files, exhibition_id, background_tasks, db)
+    upload_list = await _photo_files_from_request(request)
+
+    return await _queue_photo_uploads(
+        files=upload_list,
+        exhibition_id=exhibition_id,
+        background_tasks=background_tasks,
+        db=db,
+    )
 
 
 @router.post("/photos", status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("20/minute")
 async def upload_photo_standalone(
     background_tasks: BackgroundTasks,
-    files: list[UploadFile] = File(...),
+    request: Request,
     _: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     """Upload photos without associating them to an exhibition (gallery-only photos)."""
-    return await _enqueue_photo_uploads(files, None, background_tasks, db)
+    upload_list = await _photo_files_from_request(request)
+
+    return await _queue_photo_uploads(
+        files=upload_list,
+        exhibition_id=None,
+        background_tasks=background_tasks,
+        db=db,
+    )
 
 
 @router.get("/photos/unassigned", response_model=list[PhotoRead])
@@ -89,10 +147,9 @@ def list_unassigned_photos(
         .order_by(Photo.created_at.desc())
         .all()
     )
-    return photos
+    return [serialize_photo(photo) for photo in photos]
 
 
-# Kept in this module (not schemas.py): its class name is the OpenAPI component name.
 class _PhotoAssign(BaseModel):
     exhibition_id: int
 
@@ -104,19 +161,27 @@ def assign_photo_to_exhibition(
     _: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    """Assign an unassigned photo to an exhibition."""
+    """Assign or move a photo and repair both exhibitions' covers atomically."""
     photo = db.get(Photo, photo_id)
     if not photo:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
     exhibition = db.get(Exhibition, payload.exhibition_id)
     if not exhibition:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exhibition not found")
+    previous_exhibition_id = photo.exhibition_id
     photo.exhibition_id = payload.exhibition_id
-    db.commit()
-    db.refresh(photo)
-    # Rebuild cover / clustering for the target exhibition
-    exhibition = get_exhibition_with_photos(db, payload.exhibition_id)
-    if exhibition:
+    db.flush()
+    affected_ids = {payload.exhibition_id}
+    if previous_exhibition_id is not None:
+        affected_ids.add(previous_exhibition_id)
+    exhibitions = (
+        db.query(Exhibition)
+        .options(selectinload(Exhibition.photos))
+        .populate_existing()
+        .filter(Exhibition.id.in_(affected_ids))
+        .all()
+    )
+    for exhibition in exhibitions:
         repair_exhibition_cover(exhibition)
 
     db.commit()

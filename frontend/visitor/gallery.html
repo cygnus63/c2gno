@@ -3,29 +3,48 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Gallery | c2gno</title>
-  <meta name="description" content="cigno의 온라인 사진전" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <!-- Keep this bootstrap synchronous: Cloudflare must not defer the first-paint theme. -->
+  <meta name="theme-color" content="#faf9f6" />
+  <style>
+    html { background: #faf9f6; color-scheme: light; }
+    html[data-theme="dark"] { background: #0a0a0c; color-scheme: dark; }
+    body { margin: 0; background: inherit; min-height: 100vh; min-height: 100svh; }
+    html.no-transition, html.no-transition *, html.no-transition *::before,
+    html.no-transition *::after { transition: none !important; }
+  </style>
+  <script data-cfasync="false">
+    (() => {
+      const root = document.documentElement;
+      let theme = "light";
+      try { theme = localStorage.getItem("c2gno.theme") === "dark" ? "dark" : "light"; } catch (_) {}
+      root.classList.add("no-transition");
+      root.dataset.theme = theme;
+      root.style.colorScheme = theme;
+      root.style.background = theme === "dark" ? "#0a0a0c" : "#faf9f6";
+      document.querySelector('meta[name="theme-color"]').content = root.style.background;
+      document.addEventListener("DOMContentLoaded", () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-transition")));
+      }, { once: true });
+    })();
+  </script>
+  <title>Gallery - c2gno</title>
+  <meta name="description" content="c2gno gallery" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Gallery | c2gno" />
   <meta property="og:description" content="cigno의 온라인 사진전" />
-  <meta property="og:image" content="opengraph.jpg" />
+  <meta property="og:url" content="https://cigno.kr/gallery.html" />
+  <meta property="og:image" content="https://cigno.kr/opengraph.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:image" content="opengraph.jpg" />
+  <meta name="twitter:image" content="https://cigno.kr/opengraph.jpg" />
+  <link rel="canonical" href="https://cigno.kr/gallery.html" />
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme-init", t); document.documentElement.style.background = t === "dark" ? "#0d0d0d" : "#f8f8f6"; document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css" />
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag() { dataLayer.push(arguments); }
-    gtag('js', new Date());
-    gtag('config', 'G-XXXXXXXXXX');
-  </script>
+  <link rel="stylesheet" href="styles.css?v=20261005" />
+
+  <script data-cfasync="false" src="/transitions.js?v=20260924safari"></script>
 </head>
 
 <body data-page="gallery">
@@ -34,14 +53,15 @@
       <img class="logo logo-light" src="logo_black.png" alt="c2gno" />
       <img class="logo logo-dark" src="logo_white.png" alt="c2gno" />
     </a>
-    <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false">
+    <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="site-nav">
       <span class="hamburger-bar"></span>
       <span class="hamburger-bar"></span>
       <span class="hamburger-bar"></span>
     </button>
     <nav class="site-nav" id="site-nav">
-      <a href="./gallery.html" class="current">Gallery</a>
+      <a href="./gallery.html" class="current" aria-current="page">Gallery</a>
       <a href="./exhibition.html">Exhibition</a>
+      <a href="./map.html">Map</a>
       <a href="./about.html">About</a>
     </nav>
   </header>
@@ -49,15 +69,10 @@
   <main class="shell gallery-main">
     <div class="page-hero">
       <p class="eyebrow">Gallery</p>
-      <h1 id="ended-title"></h1>
+      <h1 id="ended-title">Gallery</h1>
     </div>
-    <section class="section-heading">
-      <div>
-        <p class="eyebrow">Photos</p>
-      </div>
-    </section>
     <div id="feed-grid" class="masonry"></div>
-    <p id="feed-sentinel" class="sentinel">더 불러오는 중...</p>
+    <p id="feed-sentinel" class="sentinel"></p>
   </main>
 
   <footer class="site-footer">
@@ -87,35 +102,27 @@
   </div>
 
 
-  <div class="bottom-controls" aria-label="Display controls">
-    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle theme" title="Toggle theme">
-      <span class="theme-toggle-track">
-        <span class="theme-toggle-thumb">
-          <span class="theme-icon theme-icon-sun">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-              <circle cx="12" cy="12" r="4" />
-              <line x1="12" y1="2" x2="12" y2="5" />
-              <line x1="12" y1="19" x2="12" y2="22" />
-              <line x1="2" y1="12" x2="5" y2="12" />
-              <line x1="19" y1="12" x2="22" y2="12" />
-              <line x1="4.22" y1="4.22" x2="6.34" y2="6.34" />
-              <line x1="17.66" y1="17.66" x2="19.78" y2="19.78" />
-              <line x1="19.78" y1="4.22" x2="17.66" y2="6.34" />
-              <line x1="6.34" y1="17.66" x2="4.22" y2="19.78" />
-            </svg>
-          </span>
-          <span class="theme-icon theme-icon-moon">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
-          </span>
-        </span>
-      </span>
-    </button>
-    <button class="toggle" id="lang-toggle" type="button">KO / EN</button>
-  </div>
+  <button class="back-to-top-btn" id="back-to-top" type="button" aria-label="맨 위로" title="맨 위로">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  </button>
 
-  <script type="module" src="app.js"></script>
+  <script>
+    (function () {
+      var btn = document.getElementById('back-to-top');
+      if (!btn) return;
+      function update() {
+        btn.classList.toggle('back-to-top-visible', window.scrollY > 300);
+      }
+      window.addEventListener('scroll', update, { passive: true });
+      btn.addEventListener('click', function () {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    })();
+  </script>
+
+  <script type="module" src="app.js?v=20261005"></script>
 </body>
 
 </html>

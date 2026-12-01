@@ -37,6 +37,13 @@ class Admin(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class RevokedToken(Base):
+    __tablename__ = "revoked_tokens"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
 class Exhibition(Base):
     __tablename__ = "exhibitions"
 
@@ -53,6 +60,11 @@ class Exhibition(Base):
     )
     show_in_gallery: Mapped[bool] = mapped_column(Boolean, default=True)
     cover_photo_id: Mapped[int | None] = mapped_column(ForeignKey("photos.id"), nullable=True)
+    country_id: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    city_ko: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    city_en: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive)
@@ -67,6 +79,27 @@ class Exhibition(Base):
         cascade="all, delete-orphan",
         foreign_keys="Photo.exhibition_id",
     )
+    locations: Mapped[list["ExhibitionLocation"]] = relationship(
+        back_populates="exhibition",
+        cascade="all, delete-orphan",
+        order_by="ExhibitionLocation.sort_order",
+        lazy="selectin",
+    )
+
+
+class ExhibitionLocation(Base):
+    __tablename__ = "exhibition_locations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exhibition_id: Mapped[int] = mapped_column(ForeignKey("exhibitions.id", ondelete="CASCADE"), index=True)
+    country_id: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    city_ko: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    city_en: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    exhibition: Mapped["Exhibition"] = relationship("Exhibition", back_populates="locations")
 
 
 class Photo(Base):
@@ -83,8 +116,8 @@ class Photo(Base):
     aperture: Mapped[float | None] = mapped_column(Float, nullable=True)
     shutter_speed: Mapped[str | None] = mapped_column(String(64), nullable=True)
     iso: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    webp_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    thumb_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    webp_path: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    thumb_path: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     processing_status: Mapped[ProcessingStatus] = mapped_column(
         Enum(ProcessingStatus),
         default=ProcessingStatus.PENDING,

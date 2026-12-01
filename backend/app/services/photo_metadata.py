@@ -60,7 +60,7 @@ def _ratio_to_float(value):
 
 
 def extract_exif(content: bytes) -> dict:
-    image = Image.open(BytesIO(content))
+    image = Image.open(BytesIO(content), formats=["JPEG", "PNG"])
     exif = image.getexif()
     captured = exif.get(36867) or exif.get(36868)
     lens = exif.get(42036) or exif.get(42037)

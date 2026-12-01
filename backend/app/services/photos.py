@@ -1,20 +1,22 @@
-from __future__ import annotations
-
 """Photo processing pipeline: background job, startup recovery, asset cleanup."""
 
+from __future__ import annotations
+
 import logging
+
 from datetime import datetime
 
+from .photo_metadata import extract_exif, extract_numeric_suffix, parse_filename_datetime
+from .storage import build_storage_key, delete_media_file, save_assets
 from ..core.config import get_settings
 from ..core.database import db_context
 from ..models import Exhibition, ExhibitionStatus, Photo, ProcessingStatus, utcnow_naive
-from .photo_metadata import extract_exif, extract_numeric_suffix, parse_filename_datetime
-from .storage import build_storage_key, delete_media_file, save_assets
+
 
 logger = logging.getLogger(__name__)
 
 
-def process_photo_job(photo_id: int, exhibition_id: int, original_filename: str, content: bytes) -> None:
+def process_photo_job(photo_id: int, exhibition_id: int | None, original_filename: str, content: bytes) -> None:
     with db_context() as db:
         photo = db.get(Photo, photo_id)
         if not photo:
@@ -23,7 +25,7 @@ def process_photo_job(photo_id: int, exhibition_id: int, original_filename: str,
 
         try:
             storage_key = build_storage_key(original_filename)
-            assets = save_assets(storage_key, original_filename, content)
+            assets = save_assets(storage_key, content)
             exif = extract_exif(content)
 
             photo.storage_key = assets.storage_key

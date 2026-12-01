@@ -3,29 +3,46 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>About | c2gno</title>
-  <meta name="description" content="who is he?" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <!-- Keep this bootstrap synchronous: Cloudflare must not defer the first-paint theme. -->
+  <meta name="theme-color" content="#faf9f6" />
+  <style>
+    html { background: #faf9f6; color-scheme: light; }
+    html[data-theme="dark"] { background: #0a0a0c; color-scheme: dark; }
+    body { margin: 0; background: inherit; min-height: 100vh; min-height: 100svh; }
+    html.no-transition, html.no-transition *, html.no-transition *::before,
+    html.no-transition *::after { transition: none !important; }
+  </style>
+  <script data-cfasync="false">
+    (() => {
+      const root = document.documentElement;
+      let theme = "light";
+      try { theme = localStorage.getItem("c2gno.theme") === "dark" ? "dark" : "light"; } catch (_) {}
+      root.classList.add("no-transition");
+      root.dataset.theme = theme;
+      root.style.colorScheme = theme;
+      root.style.background = theme === "dark" ? "#0a0a0c" : "#faf9f6";
+      document.querySelector('meta[name="theme-color"]').content = root.style.background;
+      document.addEventListener("DOMContentLoaded", () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-transition")));
+      }, { once: true });
+    })();
+  </script>
+  <title>About - c2gno</title>
+  <meta name="description" content="About CiGNo" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="About | c2gno" />
   <meta property="og:description" content="who is he?" />
-  <meta property="og:image" content="opengraph.jpg" />
+  <meta property="og:url" content="https://cigno.kr/about.html" />
+  <meta property="og:image" content="https://cigno.kr/opengraph.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:image" content="opengraph.jpg" />
+  <meta name="twitter:image" content="https://cigno.kr/opengraph.jpg" />
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <script>!function () { var t = localStorage.getItem("c2gno.theme") || "light"; document.documentElement.setAttribute("data-theme-init", t); document.documentElement.style.background = t === "dark" ? "#0d0d0d" : "#f8f8f6"; document.addEventListener("DOMContentLoaded", function () { document.body.classList.add("no-transition"); requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.remove("no-transition"); }); }); }); }();</script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css" type="text/css" />
-  <link rel="stylesheet" href="styles.css" />
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag() { dataLayer.push(arguments); }
-    gtag('js', new Date());
-    gtag('config', 'G-XXXXXXXXXX');
-  </script>
+  <link rel="stylesheet" href="styles.css?v=20261005" />
+
+  <script data-cfasync="false" src="/transitions.js?v=20260924safari"></script>
 </head>
 
 <body data-page="about">
@@ -42,7 +59,8 @@
     <nav class="site-nav" id="site-nav">
       <a href="./gallery.html">Gallery</a>
       <a href="./exhibition.html">Exhibition</a>
-      <a href="./about.html" class="current">About</a>
+      <a href="./map.html">Map</a>
+      <a href="./about.html" class="current" aria-current="page">About</a>
     </nav>
   </header>
 
@@ -62,14 +80,9 @@
           <span lang="ko">Photographer</span>
           <span lang="en">Photographer</span>
         </p>
-        <!-- <p class="about-bio" id="about-body-1">
-          <span lang="ko">기억은 사라지고 장면은 흐려집니다. 그래서 사진으로 순간을 붙잡고, 오래 남을 감각을 기록합니다.</span>
-          <span lang="en">Memories fade and scenes soften. Photography is how I hold onto a moment and preserve what it
-            felt like.</span>
-        </p> -->
         <p class="about-quote" id="about-body-2">
-          <span lang="ko">영원한 기억은 없습니다. 그래서 기록이 필요합니다.</span>
-          <span lang="en">There are no eternal memories, so we need to record them.</span>
+          <span lang="ko">영원한 기억은 없습니다.<br>그래서 기록이 필요합니다.</span>
+          <span lang="en">There are no eternal memories,<br>so we need to record them.</span>
         </p>
         <div class="about-links" id="about-links">
           <a class="about-link" href="https://unsplash.com/@c2gno" target="_blank" rel="noreferrer"><svg width="14"
@@ -122,10 +135,12 @@
         </span>
       </span>
     </button>
-    <button class="toggle" id="lang-toggle" type="button">KO / EN</button>
+    <button class="toggle" id="lang-toggle" type="button" aria-label="Switch language">
+      <span class="lang-ko-label">KO</span> / <span class="lang-en-label">EN</span>
+    </button>
   </div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=20261005"></script>
 </body>
 
 </html>

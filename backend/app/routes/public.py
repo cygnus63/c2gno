@@ -1,29 +1,170 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session, selectinload
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import aliased, selectinload, Session
 
 from ..core.config import get_settings
 from ..core.database import get_db
+from ..core.limiter import limiter
 from ..models import Exhibition, ExhibitionStatus, Photo, ProcessingStatus
-from ..schemas import ExhibitionRead, FeedResponse, OgResponse
+from ..schemas import ExhibitionRead, ExhibitionSummaryRead, FeedResponse, OgResponse
 from ..services.serializers import serialize_exhibition, serialize_photo
 from ..services.storage import media_url
+
 
 router = APIRouter(prefix="/api/public", tags=["public"])
 
 
-def _list_exhibitions(db: Session, *criteria) -> list[Exhibition]:
-    return (
-        db.query(Exhibition)
-        .options(selectinload(Exhibition.photos))
-        .filter(*criteria)
-        .order_by(Exhibition.sort_order.desc(), Exhibition.created_at.desc())
-        .all()
+@router.get("/feed", response_model=FeedResponse)
+@limiter.limit("60/minute")
+def ended_feed(
+    request: Request,
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=12, ge=1, le=40),
+    db: Session = Depends(get_db),
+):
+    query = (
+        db.query(Photo, Exhibition)
+        .join(Exhibition, Photo.exhibition_id == Exhibition.id)
+        .filter(
+            Exhibition.show_in_gallery.is_(True),
+            Exhibition.status != ExhibitionStatus.HIDDEN,
+            Photo.processing_status == ProcessingStatus.READY,
+        )
     )
 
+    if cursor:
+        try:
+            c_exh_order_str, c_photo_sort_str, c_photo_id_str = cursor.split("_")
+            c_exh_order = int(c_exh_order_str)
+            c_photo_id = int(c_photo_id_str)
+            if c_photo_id < 0:
+                raise ValueError("Photo ID must be non-negative")
+            
+            if c_photo_sort_str == "none":
+                query = query.filter(
+                    or_(
+                        Exhibition.sort_order < c_exh_order,
+                        and_(
+                            Exhibition.sort_order == c_exh_order,
+                            Photo.sort_key.is_(None),
+                            Photo.id < c_photo_id
+                        )
+                    )
+                )
+            else:
+                c_photo_sort = float(c_photo_sort_str)
+                query = query.filter(
+                    or_(
+                        Exhibition.sort_order < c_exh_order,
+                        and_(
+                            Exhibition.sort_order == c_exh_order,
+                            Photo.sort_key < c_photo_sort
+                        ),
+                        and_(
+                            Exhibition.sort_order == c_exh_order,
+                            Photo.sort_key == c_photo_sort,
+                            Photo.id < c_photo_id
+                        ),
+                        and_(
+                            Exhibition.sort_order == c_exh_order,
+                            Photo.sort_key.is_(None)
+                        )
+                    )
+                )
+        except Exception:
+            raise HTTPException(status_code=422, detail="Invalid cursor format")
 
-def _get_visible_exhibition_or_404(db: Session, slug: str) -> Exhibition:
+    query = query.order_by(
+        Exhibition.sort_order.desc(),
+        Photo.sort_key.desc().nulls_last(),
+        Photo.id.desc(),
+    )
+    
+    rows = query.limit(limit + 1).all()
+    items = []
+    
+    for photo, exhibition in rows[:limit]:
+        items.append(
+            {
+                "exhibition_slug": exhibition.slug,
+                "exhibition_title_ko": exhibition.title_ko,
+                "exhibition_title_en": exhibition.title_en,
+                "photo": serialize_photo(photo),
+            }
+        )
+        
+    next_cursor = None
+    if len(rows) > limit:
+        last_photo, last_exh = rows[limit - 1]
+        p_sort = f"{last_photo.sort_key}" if last_photo.sort_key is not None else "none"
+        next_cursor = f"{last_exh.sort_order}_{p_sort}_{last_photo.id}"
+
+    return FeedResponse(items=items, next_cursor=next_cursor)
+
+
+def _exhibition_summaries(db: Session, active_only: bool) -> list[dict]:
+    cover = aliased(Photo)
+    query = db.query(Exhibition, cover).outerjoin(
+        cover,
+        and_(
+            cover.id == Exhibition.cover_photo_id,
+            cover.exhibition_id == Exhibition.id,
+            or_(cover.thumb_path.is_not(None), cover.webp_path.is_not(None)),
+        ),
+    )
+    if active_only:
+        query = query.filter(Exhibition.status == ExhibitionStatus.ACTIVE)
+    else:
+        query = query.filter(Exhibition.status != ExhibitionStatus.HIDDEN)
+    rows = query.order_by(Exhibition.sort_order.desc(), Exhibition.created_at.desc()).all()
+
+    covers = {exhibition.id: photo for exhibition, photo in rows if photo is not None}
+    missing_ids = [exhibition.id for exhibition, photo in rows if photo is None]
+    if missing_ids:
+        ranked = (
+            select(
+                Photo.id.label("photo_id"),
+                func.row_number().over(
+                    partition_by=Photo.exhibition_id,
+                    order_by=(func.coalesce(Photo.sort_key, Photo.id), Photo.id),
+                ).label("position"),
+            )
+            .where(
+                Photo.exhibition_id.in_(missing_ids),
+                or_(Photo.thumb_path.is_not(None), Photo.webp_path.is_not(None)),
+            )
+            .subquery()
+        )
+        fallback_photos = (
+            db.query(Photo)
+            .join(ranked, Photo.id == ranked.c.photo_id)
+            .filter(ranked.c.position == 1)
+            .all()
+        )
+        covers.update({photo.exhibition_id: photo for photo in fallback_photos})
+
+    return [
+        {**serialize_exhibition(exhibition, include_photos=False),
+         "cover_photo": serialize_photo(covers[exhibition.id]) if exhibition.id in covers else None}
+        for exhibition, _ in rows
+    ]
+
+
+@router.get("/exhibitions/active", response_model=list[ExhibitionSummaryRead])
+@limiter.limit("60/minute")
+def active_exhibitions(request: Request, db: Session = Depends(get_db)):
+    return _exhibition_summaries(db, active_only=True)
+
+
+@router.get("/exhibitions", response_model=list[ExhibitionSummaryRead])
+@limiter.limit("60/minute")
+def public_exhibitions(request: Request, db: Session = Depends(get_db)):
+    return _exhibition_summaries(db, active_only=False)
+
+
+def _get_public_exhibition(db: Session, slug: str) -> Exhibition:
     exhibition = (
         db.query(Exhibition)
         .options(selectinload(Exhibition.photos))
@@ -35,63 +176,17 @@ def _get_visible_exhibition_or_404(db: Session, slug: str) -> Exhibition:
     return exhibition
 
 
-@router.get("/feed", response_model=FeedResponse)
-def ended_feed(
-    cursor: int | None = Query(default=None),  # offset-based cursor
-    limit: int = Query(default=12, le=40),
-    db: Session = Depends(get_db),
-):
-    offset = cursor or 0
-    query = (
-        db.query(Photo, Exhibition)
-        .join(Exhibition, Photo.exhibition_id == Exhibition.id)
-        .filter(
-            Exhibition.show_in_gallery == True,
-            Exhibition.status != ExhibitionStatus.HIDDEN,
-            Photo.processing_status == ProcessingStatus.READY,
-        )
-        .order_by(
-            Exhibition.sort_order.desc(),
-            Photo.sort_key.desc().nulls_last(),
-            Photo.id.desc(),
-        )
-    )
-    rows = query.offset(offset).limit(limit + 1).all()
-    items = []
-    for photo, exhibition in rows[:limit]:
-        items.append(
-            {
-                "exhibition_slug": exhibition.slug,
-                "exhibition_title_ko": exhibition.title_ko,
-                "exhibition_title_en": exhibition.title_en,
-                "photo": serialize_photo(photo),
-            }
-        )
-    next_cursor = offset + limit if len(rows) > limit else None
-    return {"items": items, "next_cursor": next_cursor}
-
-
-@router.get("/exhibitions/active", response_model=list[ExhibitionRead])
-def active_exhibitions(db: Session = Depends(get_db)):
-    exhibitions = _list_exhibitions(db, Exhibition.status == ExhibitionStatus.ACTIVE)
-    return [serialize_exhibition(exhibition) for exhibition in exhibitions]
-
-
-@router.get("/exhibitions", response_model=list[ExhibitionRead])
-def public_exhibitions(db: Session = Depends(get_db)):
-    exhibitions = _list_exhibitions(db, Exhibition.status != ExhibitionStatus.HIDDEN)
-    return [serialize_exhibition(exhibition) for exhibition in exhibitions]
-
-
 @router.get("/exhibitions/{slug}", response_model=ExhibitionRead)
-def exhibition_detail(slug: str, db: Session = Depends(get_db)):
-    exhibition = _get_visible_exhibition_or_404(db, slug)
+@limiter.limit("60/minute")
+def exhibition_detail(request: Request, slug: str, db: Session = Depends(get_db)):
+    exhibition = _get_public_exhibition(db, slug)
     return serialize_exhibition(exhibition)
 
 
 @router.get("/exhibitions/{slug}/og", response_model=OgResponse)
-def exhibition_og(slug: str, db: Session = Depends(get_db)):
-    exhibition = _get_visible_exhibition_or_404(db, slug)
+@limiter.limit("60/minute")
+def exhibition_og(request: Request, slug: str, db: Session = Depends(get_db)):
+    exhibition = _get_public_exhibition(db, slug)
 
     cover_image = None
     if exhibition.cover_photo_id:
@@ -122,6 +217,7 @@ def exhibition_og(slug: str, db: Session = Depends(get_db)):
 
 
 @router.get("/config")
-def public_config():
+@limiter.limit("60/minute")
+def public_config(request: Request):
     settings = get_settings()
     return {"ga4_measurement_id": settings.ga4_measurement_id}
