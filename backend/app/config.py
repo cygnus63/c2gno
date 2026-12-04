@@ -21,6 +21,7 @@ class Settings:
     environment: str
     telegram_bot_token: str
     telegram_chat_id: str
+    nominatim_contact: str
 
     @property
     def db_file_path(self) -> Path:
@@ -46,4 +47,5 @@ def get_settings() -> Settings:
         environment=os.getenv("ENVIRONMENT", "production"),
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", ""),
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", ""),
+        nominatim_contact=os.getenv("NOMINATIM_CONTACT", ""),
     )

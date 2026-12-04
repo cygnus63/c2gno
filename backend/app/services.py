@@ -226,11 +226,16 @@ def delete_photo_assets(photo: Photo) -> None:
     original_relative = f"originals/{photo.storage_key}" if photo.storage_key else None
     delete_media_file(original_relative)
 
+def _nominatim_user_agent() -> str:
+    contact = get_settings().nominatim_contact
+    return f"c2gno-agent/1.0 ({contact})" if contact else "c2gno-agent/1.0"
+
+
 async def get_korean_city_name(city_en: str) -> str | None:
     if not city_en:
         return None
     try:
-        headers = {"User-Agent": "c2gno-agent/1.0 (contact@example.com)"}
+        headers = {"User-Agent": _nominatim_user_agent()}
         url = f"https://nominatim.openstreetmap.org/search?city={city_en}&format=json&accept-language=ko"
         async with httpx.AsyncClient() as client:
             r = await client.get(url, headers=headers, timeout=5.0)
