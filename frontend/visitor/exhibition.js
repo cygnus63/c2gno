@@ -19,7 +19,7 @@ import { requestJson } from "./lib/http.js?v=20261201";
 import { createMasonryObserver } from "./lib/media.js?v=20261201";
 import { formatPlace } from "./lib/location.js?v=20261201";
 import { loginFormHtml } from "./lib/admin.js?v=20261201";
-import { setupHamburger, bindFooterLoginTrigger, bindUploadPreview, submitOnce } from "./lib/ui.js?v=20261201";
+import { setupHamburger, bindFooterLoginTrigger, bindUploadPreview, submitOnce } from "./lib/ui.js?v=20261204";
 
 localStore.removeItem("c2gno.admin.token");
 const slug = document.body.dataset.slug;
@@ -590,26 +590,30 @@ function bindPageActions() {
   bindFooterLoginTrigger(() => state.adminIdentity, openLoginModal);
 }
 
+function onRevealHeaderScroll() {
+  const currentY = window.scrollY;
+  document.body.classList.toggle("header-scrolled", currentY > 24);
+  if (currentY <= 24) {
+    document.body.classList.remove("header-hidden");
+  } else if (currentY > lastScrollY + 6) {
+    document.body.classList.add("header-hidden");
+  } else if (currentY < lastScrollY - 6) {
+    document.body.classList.remove("header-hidden");
+  }
+  lastScrollY = currentY;
+}
+
+// loadExhibition re-renders the page (admin edits, bfcache restore) and calls this each
+// time; the handler only touches document.body, so it is registered once, not per render.
+let revealHeaderBound = false;
 function setupRevealHeader() {
   const header = qs(".site-header");
   if (!header) return;
   lastScrollY = window.scrollY;
-  window.addEventListener(
-    "scroll",
-    () => {
-      const currentY = window.scrollY;
-      document.body.classList.toggle("header-scrolled", currentY > 24);
-      if (currentY <= 24) {
-        document.body.classList.remove("header-hidden");
-      } else if (currentY > lastScrollY + 6) {
-        document.body.classList.add("header-hidden");
-      } else if (currentY < lastScrollY - 6) {
-        document.body.classList.remove("header-hidden");
-      }
-      lastScrollY = currentY;
-    },
-    { passive: true }
-  );
+  if (!revealHeaderBound) {
+    revealHeaderBound = true;
+    window.addEventListener("scroll", onRevealHeaderScroll, { passive: true });
+  }
   document.body.classList.toggle("header-scrolled", window.scrollY > 24);
 }
 

@@ -264,34 +264,36 @@ document.querySelector("#btn-create-backup")?.addEventListener("click", async ()
     // 1. 비동기 백업 트리거
     await api("/api/admin/backups", { method: "POST" });
     
-    // 2. 상태 폴링 시작
-    const pollInterval = setInterval(async () => {
+    // 2. 상태 폴링 시작: 응답을 받은 뒤 1초 후 다음 요청 (setInterval과 달리 느린 응답에도 요청이 겹치지 않음)
+    const pollStatus = async () => {
       try {
         const statusRes = await api("/api/admin/backups/status");
-        
+
         if (statusRes.state === "running") {
           showToast(`[${statusRes.progress}%] ${statusRes.message}`, "info");
         } else if (statusRes.state === "completed") {
-          clearInterval(pollInterval);
           showToast("백업이 성공적으로 생성되었습니다.", "success");
           btn.disabled = false;
           await loadBackups();
+          return;
         } else if (statusRes.state === "skipped") {
-          clearInterval(pollInterval);
           showToast(statusRes.message, "info"); // 변경 없음 스킵 메시지
           btn.disabled = false;
+          return;
         } else if (statusRes.state === "error") {
-          clearInterval(pollInterval);
           showToast(statusRes.message, "error");
           btn.disabled = false;
+          return;
         }
       } catch (err) {
-        clearInterval(pollInterval);
         showToast("상태 확인 중 오류: " + err.message, "error");
         btn.disabled = false;
+        return;
       }
-    }, 1000); // 1초마다 상태 확인
-    
+      setTimeout(pollStatus, 1000);
+    };
+    setTimeout(pollStatus, 1000); // 1초마다 상태 확인
+
   } catch (err) {
     showToast(err.message, "error");
     btn.disabled = false;

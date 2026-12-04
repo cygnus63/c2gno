@@ -21,7 +21,7 @@ import { requestJson } from "./lib/http.js?v=20261201";
 import { createMasonryObserver } from "./lib/media.js?v=20261201";
 import { formatPlace } from "./lib/location.js?v=20261201";
 import { loginFormHtml } from "./lib/admin.js?v=20261201";
-import { setupHamburger, bindFooterLoginTrigger, bindUploadPreview, submitOnce } from "./lib/ui.js?v=20261201";
+import { setupHamburger, bindFooterLoginTrigger, bindUploadPreview, submitOnce } from "./lib/ui.js?v=20261204";
 
 // Cache successful country requests; failures can be retried.
 const cityRequests = new Map();
@@ -601,6 +601,9 @@ function resizeMasonryItems() {
 }
 
 
+// Grid width at the last renderFeed: existing cards' spans only change when it does.
+let lastFeedGridWidth = -1;
+
 function renderFeed(items, replace = false) {
   const grid = qs("#feed-grid");
   if (!grid) return;
@@ -610,6 +613,7 @@ function renderFeed(items, replace = false) {
     grid.innerHTML = "";
   }
   const fragment = document.createDocumentFragment();
+  const newCards = [];
   items.forEach((item) => {
     const card = document.createElement("div");
     card.className = "photo-item admin-manageable";
@@ -655,9 +659,18 @@ function renderFeed(items, replace = false) {
     }
     observeReveal(card);
     fragment.appendChild(card);
+    newCards.push(card);
   });
   grid.appendChild(fragment);
-  resizeMasonryItems();
+  // Infinite scroll appends a page at a time: measure only the new cards unless the grid
+  // width changed (e.g. a scrollbar appeared), instead of re-measuring every card each page.
+  const gridWidth = grid.clientWidth;
+  if (gridWidth !== lastFeedGridWidth) {
+    lastFeedGridWidth = gridWidth;
+    resizeMasonryItems();
+  } else {
+    newCards.forEach(card => setMasonrySpan(card));
+  }
   flushMasonry();
 }
 

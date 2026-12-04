@@ -24,16 +24,19 @@ import "/assets/visitor/dialogs.js";
 import { COUNTRY_DATA } from "./countries.js?v=20260910";
 
 // Fetch city options per country when a dropdown needs them.
+// Cache the request itself so concurrent callers for one country share a single fetch
+// (a failure still resolves to [] and stays cached).
 const _citiesCache = {};
-async function getCitiesData(iso2) {
+function getCitiesData(iso2) {
   if (!_citiesCache[iso2]) {
-    try {
-      const res = await fetch(`/api/public/cities?country=${iso2}`);
-      if (res.ok) _citiesCache[iso2] = await res.json();
-      else _citiesCache[iso2] = [];
-    } catch {
-      _citiesCache[iso2] = [];
-    }
+    _citiesCache[iso2] = (async () => {
+      try {
+        const res = await fetch(`/api/public/cities?country=${iso2}`);
+        return res.ok ? await res.json() : [];
+      } catch {
+        return [];
+      }
+    })();
   }
   return _citiesCache[iso2];
 }
@@ -650,13 +653,20 @@ function openEditModal(exhibition) {
 }
 
 // ── Upload ────────────────────────────────────────────────
-async function pollPhoto(photoId) {
-  for (let i = 0; i < 20; i++) {
-    const status = await api(`/api/admin/photos/${photoId}/status`);
-    if (["READY", "FAILED"].includes(status.processing_status)) return status;
-    await new Promise((r) => setTimeout(r, 1200));
+// Waits until every photo is READY/FAILED or 20 rounds (1.2s apart) have passed.
+// The server processes an upload's photos one after another, so each round checks
+// photos in order and stops at the first unfinished one — one request per round
+// instead of one per photo per round.
+async function pollPhotos(photoIds) {
+  let next = 0;
+  for (let round = 0; round < 20 && next < photoIds.length; round++) {
+    while (next < photoIds.length) {
+      const status = await api(`/api/admin/photos/${photoIds[next]}/status`);
+      if (!["READY", "FAILED"].includes(status.processing_status)) break;
+      next++;
+    }
+    if (next < photoIds.length) await new Promise((r) => setTimeout(r, 1200));
   }
-  return null;
 }
 
 async function uploadFiles(exhibitionId, files) {
@@ -695,7 +705,7 @@ async function uploadFiles(exhibitionId, files) {
     }
     if (photoIds.length > 0) {
       showToast(`${photoIds.length}개 파일 처리 중...`);
-      await Promise.all(photoIds.map(id => pollPhoto(id)));
+      await pollPhotos(photoIds);
     }
     showToast("업로드 및 처리 완료!");
   } catch (err) {
@@ -908,10 +918,15 @@ window.addEventListener("pageshow", (event) => {
 bindThemeToggle();
 
 // ── Location Dropdown Logic ───────────────────────────────
+// COUNTRY_DATA is static: sort once instead of on every location row.
+let sortedCountryIds = null;
 function populateCountrySelect(selectElement, selectedCountryId = "") {
   if (!selectElement) return;
-  selectElement.innerHTML = `<option value="">-- 국가 선택 --</option>` + 
-    Object.keys(COUNTRY_DATA).sort((a,b) => COUNTRY_DATA[a].nameEn.localeCompare(COUNTRY_DATA[b].nameEn)).map(id => {
+  if (!sortedCountryIds) {
+    sortedCountryIds = Object.keys(COUNTRY_DATA).sort((a,b) => COUNTRY_DATA[a].nameEn.localeCompare(COUNTRY_DATA[b].nameEn));
+  }
+  selectElement.innerHTML = `<option value="">-- 국가 선택 --</option>` +
+    sortedCountryIds.map(id => {
       const c = COUNTRY_DATA[id];
       const selected = id === selectedCountryId ? "selected" : "";
       return `<option value="${id}" ${selected}>${c.nameEn} (${c.nameKo})</option>`;
