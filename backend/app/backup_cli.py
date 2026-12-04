@@ -5,7 +5,7 @@ import shutil
 import sys
 import tempfile
 
-from .backup_service import create_backup, get_backups_dir, restore_backup
+from .services.backup import create_backup, get_backups_dir, restore_backup
 
 
 def main():

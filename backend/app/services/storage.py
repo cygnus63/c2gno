@@ -2,14 +2,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 from pathlib import Path
+from typing import BinaryIO
 from uuid import uuid4
 
-from .config import get_settings
+from ..core.config import get_settings
 
 IMAGE_TIMEOUT_SECONDS = 15
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -31,6 +33,22 @@ def ensure_storage_layout() -> None:
     root = get_settings().nas_photo_root
     for folder in ("originals", "derived/webp", "derived/thumbs"):
         (root / folder).mkdir(parents=True, exist_ok=True)
+
+
+def stage_upload(source: BinaryIO) -> Path:
+    """Copy an upload stream to a private temp file for a queued processing job.
+
+    Queued jobs then hold a path instead of the image bytes, so a multi-file upload no
+    longer keeps every file in memory until the last one is processed. The job deletes it.
+    """
+    with tempfile.NamedTemporaryFile(prefix="c2gno-upload-", delete=False) as staged:
+        try:
+            shutil.copyfileobj(source, staged)
+        except BaseException:
+            staged.close()
+            Path(staged.name).unlink(missing_ok=True)
+            raise
+    return Path(staged.name)
 
 
 def build_storage_key(original_filename: str) -> str:

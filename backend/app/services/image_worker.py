@@ -7,8 +7,8 @@ from PIL import Image, ImageOps
 
 MAX_IMAGE_PIXELS = 50_000_000
 
-# Watermark logo path — bundled alongside this module
-_LOGO_PATH = Path(__file__).parent / "logo_white.png"
+# Watermark logo path — bundled in app/assets/ (this file runs as a standalone script, so no package imports)
+_LOGO_PATH = Path(__file__).parent.parent / "assets" / "logo_white.png"
 
 # Watermark settings
 # Portrait: 15.4% of width, Landscape: 9.8% of width

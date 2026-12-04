@@ -1,3 +1,11 @@
+// Exhibition detail page entry (/exhibitions/{slug}, HTML rendered by the backend).
+// Section index — frequently edited UI content vs fixed shell:
+//   UI content ...... `t` (ko/en strings) · renderAdminDock · buildPhotoCard / exhibitionHtml (whole page
+//                     markup incl. header, hero, lightbox, admin modal) · exhibitionFormHtml / uploadFormHtml
+//   Fixed shell ..... applyPreferences · lightbox + pinch-zoom (bindPageActions) · setupRevealHeader ·
+//                     admin handlers (bindAdminActions) · loadExhibition · init
+//   Shared helpers .. ./lib/*.js and main's flat modules (see app.js header).
+// Bump the ?v= query of an import whenever the imported file changes (cache busting).
 import { localStore } from "./storage.js?v=20260927";
 import { revealExhibition } from "./exhibition-entry.js?v=20260924visible";
 import { setMasonrySpan, flushMasonry, imageDimensions } from "./masonry.js?v=20260921c";
@@ -5,7 +13,13 @@ import { clearReveals } from "./reveal.js?v=20260921c";
 import { showNotice, clearNotice } from "./status.js";
 import { fetchJson, hasAccessTokenCookieMarker } from "./request.js?v=20260927";
 import "./dialogs.js";
-import { COUNTRY_DATA } from "./countries.js?v=20260914";
+import { qs } from "./lib/dom.js?v=20261201";
+import { escapeHtml } from "./lib/html.js?v=20261201";
+import { requestJson } from "./lib/http.js?v=20261201";
+import { createMasonryObserver } from "./lib/media.js?v=20261201";
+import { formatPlace } from "./lib/location.js?v=20261201";
+import { loginFormHtml } from "./lib/admin.js?v=20261201";
+import { setupHamburger, bindFooterLoginTrigger, bindUploadPreview, submitOnce } from "./lib/ui.js?v=20261204";
 
 localStore.removeItem("c2gno.admin.token");
 const slug = document.body.dataset.slug;
@@ -99,13 +113,6 @@ document.addEventListener("gesturestart", (e) => {
   if (!e.target.closest || !e.target.closest("#lightbox")) e.preventDefault();
 }, { passive: false });
 
-function qs(selector) {
-  return document.querySelector(selector);
-}
-
-function escapeHtml(value) {
-  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
 
 function applyPreferences() {
   document.documentElement.dataset.theme = state.theme;
@@ -171,28 +178,6 @@ function renderAdminDock() {
   document.body.appendChild(dock);
 }
 
-async function requestJson(path, options = {}) {
-  const headers = new Headers(options.headers || {});
-  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-  return fetchJson(path, { ...options, headers });
-}
-
-async function submitOnce(form, action) {
-  if (form.dataset.submitting === "true") return;
-  const button = form.querySelector('[type="submit"]');
-  form.dataset.submitting = "true";
-  form.setAttribute("aria-busy", "true");
-  if (button) button.disabled = true;
-  try {
-    return await action();
-  } finally {
-    delete form.dataset.submitting;
-    form.setAttribute("aria-busy", "false");
-    if (button) button.disabled = false;
-  }
-}
 
 async function verifyAdminSession() {
   if (!hasAccessTokenCookieMarker()) {
@@ -252,20 +237,10 @@ function exhibitionHtml(exhibition) {
   
   let locationStr = "";
   if (exhibition.locations && exhibition.locations.length > 0) {
-    const locStrs = exhibition.locations.map(loc => {
-      const country = COUNTRY_DATA[loc.country_id];
-      const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
-      const cityName = state.lang === "ko" ? (loc.city_ko || loc.city_en) : (loc.city_en || loc.city_ko);
-      if (cityName && countryName) return `${cityName}, ${countryName}`;
-      return countryName || cityName || "";
-    }).filter(Boolean);
+    const locStrs = exhibition.locations.map(loc => formatPlace(loc.country_id, loc.city_ko, loc.city_en, state.lang)).filter(Boolean);
     locationStr = locStrs.join(" · ");
   } else if (exhibition.country_id) {
-    const country = COUNTRY_DATA[exhibition.country_id];
-    const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
-    const cityName = state.lang === "ko" ? (exhibition.city_ko || exhibition.city_en) : (exhibition.city_en || exhibition.city_ko);
-    if (cityName && countryName) locationStr = `${cityName}, ${countryName}`;
-    else locationStr = countryName || cityName || "";
+    locationStr = formatPlace(exhibition.country_id, exhibition.city_ko, exhibition.city_en, state.lang);
   }
 
   const cover = photoForExhibition(exhibition);
@@ -612,46 +587,33 @@ function bindPageActions() {
       }
     }, { passive: false });
   }
-  let footerClickCount = 0;
-  let footerClickTimer = null;
-  const footerInner = qs(".footer-inner");
-  if (footerInner) {
-    footerInner.addEventListener("click", () => {
-      if (state.adminIdentity) return;
-      footerClickCount++;
-      clearTimeout(footerClickTimer);
-      if (footerClickCount >= 5) {
-        footerClickCount = 0;
-        openLoginModal();
-      } else {
-        footerClickTimer = setTimeout(() => {
-          footerClickCount = 0;
-        }, 500);
-      }
-    });
-  }
+  bindFooterLoginTrigger(() => state.adminIdentity, openLoginModal);
 }
 
+function onRevealHeaderScroll() {
+  const currentY = window.scrollY;
+  document.body.classList.toggle("header-scrolled", currentY > 24);
+  if (currentY <= 24) {
+    document.body.classList.remove("header-hidden");
+  } else if (currentY > lastScrollY + 6) {
+    document.body.classList.add("header-hidden");
+  } else if (currentY < lastScrollY - 6) {
+    document.body.classList.remove("header-hidden");
+  }
+  lastScrollY = currentY;
+}
+
+// loadExhibition re-renders the page (admin edits, bfcache restore) and calls this each
+// time; the handler only touches document.body, so it is registered once, not per render.
+let revealHeaderBound = false;
 function setupRevealHeader() {
   const header = qs(".site-header");
   if (!header) return;
   lastScrollY = window.scrollY;
-  window.addEventListener(
-    "scroll",
-    () => {
-      const currentY = window.scrollY;
-      document.body.classList.toggle("header-scrolled", currentY > 24);
-      if (currentY <= 24) {
-        document.body.classList.remove("header-hidden");
-      } else if (currentY > lastScrollY + 6) {
-        document.body.classList.add("header-hidden");
-      } else if (currentY < lastScrollY - 6) {
-        document.body.classList.remove("header-hidden");
-      }
-      lastScrollY = currentY;
-    },
-    { passive: true }
-  );
+  if (!revealHeaderBound) {
+    revealHeaderBound = true;
+    window.addEventListener("scroll", onRevealHeaderScroll, { passive: true });
+  }
   document.body.classList.toggle("header-scrolled", window.scrollY > 24);
 }
 
@@ -762,25 +724,7 @@ function uploadFormHtml() {
 function openLoginModal() {
   openAdminModal(
     i18n().adminLogin,
-    `
-      <form id="admin-login-form" class="admin-form">
-        <div class="admin-form-row">
-          <div class="admin-field">
-            <label class="admin-field-label" for="admin-login-email">${i18n().fieldEmail}</label>
-            <input id="admin-login-email" class="admin-field-input" name="email" type="email" placeholder="admin@example.com" autocomplete="email" required />
-          </div>
-        </div>
-        <div class="admin-form-row">
-          <div class="admin-field">
-            <label class="admin-field-label" for="admin-login-password">${i18n().fieldPassword}</label>
-            <input id="admin-login-password" class="admin-field-input" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required />
-          </div>
-        </div>
-        <div class="admin-form-actions">
-          <button type="submit" class="admin-btn-primary">${i18n().adminSignIn}</button>
-        </div>
-      </form>
-    `
+    loginFormHtml(i18n())
   );
 }
 
@@ -900,20 +844,7 @@ function bindAdminActions() {
       } else if (event.target.closest(".js-admin-upload")) {
         openAdminModal(i18n().adminUploadPhotos, uploadFormHtml());
         // File preview on selection
-        const input = document.getElementById("admin-upload-input");
-        const preview = document.getElementById("admin-upload-preview");
-        if (input && preview) {
-          input.addEventListener("change", () => {
-            preview.innerHTML = "";
-            [...input.files].forEach((file) => {
-              const url = URL.createObjectURL(file);
-              const img = document.createElement("img");
-              img.src = url;
-              img.alt = file.name;
-              preview.appendChild(img);
-            });
-          });
-        }
+        bindUploadPreview();
       } else if (event.target.closest(".js-admin-delete-exhibition")) {
         await deleteExhibition();
       } else if (event.target.closest(".js-admin-delete-photo")) {
@@ -955,13 +886,7 @@ async function fetchHiddenExhibitionForAdmin() {
   return exhibitions.find((item) => item.slug === slug) || null;
 }
 
-const masonryObserver = new ResizeObserver((entries) => {
-  for (const entry of entries) {
-    const card = entry.target.closest('.photo-item');
-    if (card) setMasonrySpan(card);
-  }
-});
-
+const masonryObserver = createMasonryObserver();
 
 
 async function loadExhibition() {
@@ -998,7 +923,7 @@ async function loadExhibition() {
   root.innerHTML = exhibitionHtml(exhibition);
   applyPreferences();
   bindPageActions();
-  setupHamburger();
+  setupHamburger(i18n);
   setupRevealHeader();
   
   // Fade in masonry photos and observe for grid spans
@@ -1035,58 +960,3 @@ window.addEventListener("pageshow", async (event) => {
   applyPreferences();
   await loadExhibition();
 });
-
-function setupHamburger() {
-  const btn = qs("#hamburger");
-  const nav = qs("#site-nav");
-  if (!btn || !nav) return;
-
-  function openMenu() {
-    document.body.classList.add("nav-open");
-    btn.setAttribute("aria-expanded", "true");
-    btn.setAttribute("aria-label", i18n().closeMenu);
-  }
-  function closeMenu() {
-    document.body.classList.remove("nav-open");
-    btn.setAttribute("aria-expanded", "false");
-    btn.setAttribute("aria-label", i18n().openMenu);
-  }
-  function toggleMenu() {
-    if (document.body.classList.contains("nav-open")) closeMenu();
-    else openMenu();
-  }
-
-  btn.addEventListener("click", toggleMenu);
-
-  // Close when a nav link is clicked, unless it's navigating to another page
-  nav.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", (e) => {
-      const href = link.getAttribute("href");
-      // Close menu immediately only if it's an anchor link on the same page
-      if (href && href.startsWith("#")) {
-        closeMenu();
-      }
-    });
-  });
-
-  // Ensure menu is closed if page is restored from bfcache (e.g. iOS swipe back)
-  window.addEventListener("pageshow", (e) => {
-    if (e.persisted && document.body.classList.contains("nav-open")) {
-      closeMenu();
-    }
-  });
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && document.body.classList.contains("nav-open")) closeMenu();
-  });
-
-  document.addEventListener("click", (e) => {
-    if (
-      document.body.classList.contains("nav-open") &&
-      !e.target.closest("#site-nav") &&
-      !e.target.closest("#hamburger")
-    ) {
-      closeMenu();
-    }
-  });
-}

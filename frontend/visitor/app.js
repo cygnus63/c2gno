@@ -1,3 +1,13 @@
+// Visitor pages entry (index / gallery / exhibition list / about; also imported by map.js).
+// Section index — frequently edited UI content vs fixed shell:
+//   UI content ...... `copy` (ko/en strings) · renderExhibitions / renderCarousel / renderFeed ·
+//                     locationForExhibition · renderAdminDock · exhibitionFormHtml / uploadFormHtml ·
+//                     location-row editor (bottom of file)
+//   Fixed shell ..... applyPreferences · setupIntro · lightbox + pinch-zoom · masonry/feed loading ·
+//                     setupRevealHeader · admin modal / submit handlers · setupGlobalActions · init
+//   Shared helpers .. ./lib/*.js (qs, escapeHtml, requestJson, hamburger, footer login trigger, …)
+//                     and main's flat modules (request, storage, masonry, reveal, status, dialogs).
+// Bump the ?v= query of an import whenever the imported file changes (cache busting).
 import { localStore, sessionStore } from "./storage.js?v=20260927";
 import { setMasonrySpan, flushMasonry, imageDimensions } from "./masonry.js?v=20260921c";
 import { observeReveal, clearReveals } from "./reveal.js?v=20260921c";
@@ -5,6 +15,13 @@ import { showNotice, clearNotice } from "./status.js";
 import { fetchJson, hasAccessTokenCookieMarker } from "./request.js?v=20260927";
 import "./dialogs.js";
 import { COUNTRY_DATA } from "./countries.js?v=20260914";
+import { qs } from "./lib/dom.js?v=20261201";
+import { escapeHtml } from "./lib/html.js?v=20261201";
+import { requestJson } from "./lib/http.js?v=20261201";
+import { createMasonryObserver } from "./lib/media.js?v=20261201";
+import { formatPlace } from "./lib/location.js?v=20261201";
+import { loginFormHtml } from "./lib/admin.js?v=20261201";
+import { setupHamburger, bindFooterLoginTrigger, bindUploadPreview, submitOnce } from "./lib/ui.js?v=20261204";
 
 // Cache successful country requests; failures can be retried.
 const cityRequests = new Map();
@@ -141,19 +158,11 @@ const page = document.body.dataset.page || "";
 let lastScrollY = 0;
 
 
-
-function qs(selector) {
-  return document.querySelector(selector);
-}
-
 function setText(selector, value) {
   const node = qs(selector);
   if (node) node.textContent = value;
 }
 
-function escapeHtml(value) {
-  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
 
 function currentCopy() {
   return copy[state.lang];
@@ -166,29 +175,6 @@ function localizedStatusLabel(status) {
   return status;
 }
 
-
-async function requestJson(path, options = {}) {
-  const headers = new Headers(options.headers || {});
-  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-  return fetchJson(path, { ...options, headers });
-}
-
-async function submitOnce(form, action) {
-  if (form.dataset.submitting === "true") return;
-  const button = form.querySelector('[type="submit"]');
-  form.dataset.submitting = "true";
-  form.setAttribute("aria-busy", "true");
-  if (button) button.disabled = true;
-  try {
-    return await action();
-  } finally {
-    delete form.dataset.submitting;
-    form.setAttribute("aria-busy", "false");
-    if (button) button.disabled = false;
-  }
-}
 
 function track(name, params = {}) {
   if (typeof window.gtag === "function") {
@@ -296,11 +282,7 @@ function locationForExhibition(exhibition) {
     const total = exhibition.locations.length;
     if (total === 1) {
       const loc = exhibition.locations[0];
-      const country = COUNTRY_DATA[loc.country_id];
-      const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
-      const cityName = state.lang === "ko" ? (loc.city_ko || loc.city_en) : (loc.city_en || loc.city_ko);
-      if (cityName && countryName) return `${cityName}, ${countryName}`;
-      return countryName || cityName || "";
+      return formatPlace(loc.country_id, loc.city_ko, loc.city_en, state.lang);
     } else {
       const cityNames = exhibition.locations.map(loc => {
         return state.lang === "ko" ? (loc.city_ko || loc.city_en || loc.country_id) : (loc.city_en || loc.city_ko || loc.country_id);
@@ -323,11 +305,7 @@ function locationForExhibition(exhibition) {
   }
 
   if (!exhibition.country_id) return "";
-  const country = COUNTRY_DATA[exhibition.country_id];
-  const countryName = country ? (state.lang === "ko" ? country.nameKo : country.nameEn) : "";
-  const cityName = state.lang === "ko" ? (exhibition.city_ko || exhibition.city_en) : (exhibition.city_en || exhibition.city_ko);
-  if (cityName && countryName) return `${cityName}, ${countryName}`;
-  return countryName || cityName || "";
+  return formatPlace(exhibition.country_id, exhibition.city_ko, exhibition.city_en, state.lang);
 }
 
 function photoForExhibition(exhibition) {
@@ -611,12 +589,7 @@ function applyLightboxZoom() {
   }
 }
 
-const masonryObserver = new ResizeObserver((entries) => {
-  for (const entry of entries) {
-    const card = entry.target.closest('.photo-item');
-    if (card) setMasonrySpan(card);
-  }
-});
+const masonryObserver = createMasonryObserver();
 
 
 function resizeMasonryItems() {
@@ -628,6 +601,9 @@ function resizeMasonryItems() {
 }
 
 
+// Grid width at the last renderFeed: existing cards' spans only change when it does.
+let lastFeedGridWidth = -1;
+
 function renderFeed(items, replace = false) {
   const grid = qs("#feed-grid");
   if (!grid) return;
@@ -637,6 +613,7 @@ function renderFeed(items, replace = false) {
     grid.innerHTML = "";
   }
   const fragment = document.createDocumentFragment();
+  const newCards = [];
   items.forEach((item) => {
     const card = document.createElement("div");
     card.className = "photo-item admin-manageable";
@@ -682,9 +659,18 @@ function renderFeed(items, replace = false) {
     }
     observeReveal(card);
     fragment.appendChild(card);
+    newCards.push(card);
   });
   grid.appendChild(fragment);
-  resizeMasonryItems();
+  // Infinite scroll appends a page at a time: measure only the new cards unless the grid
+  // width changed (e.g. a scrollbar appeared), instead of re-measuring every card each page.
+  const gridWidth = grid.clientWidth;
+  if (gridWidth !== lastFeedGridWidth) {
+    lastFeedGridWidth = gridWidth;
+    resizeMasonryItems();
+  } else {
+    newCards.forEach(card => setMasonrySpan(card));
+  }
   flushMasonry();
 }
 
@@ -1074,25 +1060,7 @@ async function handleAdminLoginSubmit(form) {
 function openLoginModal() {
   openAdminModal(
     currentCopy().adminLogin,
-    `
-      <form id="admin-login-form" class="admin-form">
-        <div class="admin-form-row">
-          <div class="admin-field">
-            <label class="admin-field-label" for="admin-login-email">${currentCopy().fieldEmail}</label>
-            <input id="admin-login-email" class="admin-field-input" name="email" type="email" placeholder="admin@example.com" autocomplete="email" required />
-          </div>
-        </div>
-        <div class="admin-form-row">
-          <div class="admin-field">
-            <label class="admin-field-label" for="admin-login-password">${currentCopy().fieldPassword}</label>
-            <input id="admin-login-password" class="admin-field-input" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required />
-          </div>
-        </div>
-        <div class="admin-form-actions">
-          <button type="submit" class="admin-btn-primary">${currentCopy().adminSignIn}</button>
-        </div>
-      </form>
-    `
+    loginFormHtml(currentCopy())
   );
 }
 
@@ -1124,20 +1092,7 @@ async function openUploadModal(preselectedExhibitionId) {
   }
   openAdminModal(currentCopy().adminUploadTitle, uploadFormHtml(preselectedExhibitionId));
   // File preview on selection
-  const input = document.getElementById("admin-upload-input");
-  const preview = document.getElementById("admin-upload-preview");
-  if (input && preview) {
-    input.addEventListener("change", () => {
-      preview.innerHTML = "";
-      [...input.files].forEach((file) => {
-        const url = URL.createObjectURL(file);
-        const img = document.createElement("img");
-        img.src = url;
-        img.alt = file.name;
-        preview.appendChild(img);
-      });
-    });
-  }
+  bindUploadPreview();
 }
 
 async function submitExhibitionForm(form) {
@@ -1261,63 +1216,6 @@ function exhibitionById(exhibitionId) {
   return [...state.adminExhibitions, ...state.exhibitions].find((item) => item.id === Number(exhibitionId));
 }
 
-
-function setupHamburger() {
-  const btn = qs("#hamburger");
-  const nav = qs("#site-nav");
-  if (!btn || !nav) return;
-
-  function openMenu() {
-    document.body.classList.add("nav-open");
-    btn.setAttribute("aria-expanded", "true");
-    btn.setAttribute("aria-label", currentCopy().closeMenu);
-  }
-  function closeMenu() {
-    document.body.classList.remove("nav-open");
-    btn.setAttribute("aria-expanded", "false");
-    btn.setAttribute("aria-label", currentCopy().openMenu);
-  }
-  function toggleMenu() {
-    if (document.body.classList.contains("nav-open")) closeMenu();
-    else openMenu();
-  }
-
-  btn.addEventListener("click", toggleMenu);
-
-  // Close when a nav link is clicked, unless it's navigating to another page
-  nav.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", (e) => {
-      const href = link.getAttribute("href");
-      // Close menu immediately only if it's an anchor link on the same page
-      if (href && href.startsWith("#")) {
-        closeMenu();
-      }
-    });
-  });
-
-  // Ensure menu is closed if page is restored from bfcache (e.g. iOS swipe back)
-  window.addEventListener("pageshow", (e) => {
-    if (e.persisted && document.body.classList.contains("nav-open")) {
-      closeMenu();
-    }
-  });
-
-  // Close on Escape key
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && document.body.classList.contains("nav-open")) closeMenu();
-  });
-
-  // Close when clicking outside nav/hamburger on overlay
-  document.addEventListener("click", (e) => {
-    if (
-      document.body.classList.contains("nav-open") &&
-      !e.target.closest("#site-nav") &&
-      !e.target.closest("#hamburger")
-    ) {
-      closeMenu();
-    }
-  });
-}
 
 function setupGlobalActions() {
   qs("#theme-toggle")?.addEventListener("click", () => {
@@ -1558,30 +1456,13 @@ function setupGlobalActions() {
     }
   });
 
-  let footerClickCount = 0;
-  let footerClickTimer = null;
-  const footerInner = qs(".footer-inner");
-  if (footerInner) {
-    footerInner.addEventListener("click", () => {
-      if (state.adminIdentity) return;
-      footerClickCount++;
-      clearTimeout(footerClickTimer);
-      if (footerClickCount >= 5) {
-        footerClickCount = 0;
-        openLoginModal();
-      } else {
-        footerClickTimer = setTimeout(() => {
-          footerClickCount = 0;
-        }, 500);
-      }
-    });
-  }
+  bindFooterLoginTrigger(() => state.adminIdentity, openLoginModal);
 }
 
 async function init() {
   applyPreferences();
   setupIntro();
-  setupHamburger();
+  setupHamburger(currentCopy);
   setupGlobalActions();
   setupRevealHeader();
   ensureAdminShell();

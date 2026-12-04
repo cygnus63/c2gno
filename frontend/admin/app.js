@@ -1,20 +1,42 @@
-import { api, escapeHtml, showToast } from "./shared.js?v=20261003";
-import { localStore } from "/assets/visitor/storage.js?v=20260927";
+// ============================================================
+// c2gno Admin — entry script for index.html (login) and dashboard.html
+// ============================================================
+// Fixed shell (rarely edited): api / escapeHtml / showToast and the page-shell
+// binders (purgeLegacyAdminToken, bindLogoutButton, bindThemeToggle) live in ./shared.js.
+//
+// Sections in this file (search for the "── <name>" markers; * = frequently edited UI markup):
+//   DOM refs                   element lookups (ids from index.html / dashboard.html)
+//   Session                    login(), ensureSession() (auth gate + redirects)
+//   Status chip helpers    *   status / gallery chip markup
+//   Photo cards            *   photo card markup inside an exhibition row
+//   Modal & Filter Events      create-modal open/close, search/status filter
+//   Render exhibitions     *   exhibition row + accordion markup, row listeners, drag & drop
+//   Toggle indicator           sliding pill behind the selected chip
+//   Edit modal             *   edit form fill/submit
+//   Upload / Load / Inbox  *   photo upload + polling, list loading, inbox grid
+//   Tab switching / Event listeners / Keyboard / Boot / Theme Toggle   (shell)
+//   Location Dropdown Logic *  country/city selects, location rows, drag & drop
+// ============================================================
+
+import { api, escapeHtml, showToast, purgeLegacyAdminToken, bindLogoutButton, bindThemeToggle } from "./shared.js?v=20261003";
 import { hasAccessTokenCookieMarker } from "/assets/visitor/request.js?v=20260927";
 import "/assets/visitor/dialogs.js";
 import { COUNTRY_DATA } from "./countries.js?v=20260910";
 
 // Fetch city options per country when a dropdown needs them.
+// Cache the request itself so concurrent callers for one country share a single fetch
+// (a failure still resolves to [] and stays cached).
 const _citiesCache = {};
-async function getCitiesData(iso2) {
+function getCitiesData(iso2) {
   if (!_citiesCache[iso2]) {
-    try {
-      const res = await fetch(`/api/public/cities?country=${iso2}`);
-      if (res.ok) _citiesCache[iso2] = await res.json();
-      else _citiesCache[iso2] = [];
-    } catch {
-      _citiesCache[iso2] = [];
-    }
+    _citiesCache[iso2] = (async () => {
+      try {
+        const res = await fetch(`/api/public/cities?country=${iso2}`);
+        return res.ok ? await res.json() : [];
+      } catch {
+        return [];
+      }
+    })();
   }
   return _citiesCache[iso2];
 }
@@ -28,7 +50,6 @@ const createStatus   = document.querySelector("#create-status");
 const exhibitionForm = document.querySelector("#exhibition-form");
 const exhibitionList = document.querySelector("#exhibition-list");
 const refreshButton  = document.querySelector("#refresh-button");
-const logoutButton   = document.querySelector("#logout-button");
 
 // New DOM refs
 const filterSearch   = document.querySelector("#filter-search");
@@ -37,9 +58,7 @@ const openCreateModalBtn = document.querySelector("#open-create-modal");
 const createModal    = document.querySelector("#create-modal");
 const createModalClose = document.querySelector("#create-modal-close");
 
-// Authentication is carried by the server-managed HttpOnly cookie.
-// Purge credentials left by older releases.
-localStore.removeItem("c2gno.admin.token");
+purgeLegacyAdminToken();
 
 function renderListState(container, message, { error = false, retry = null } = {}) {
   if (!container) return;
@@ -634,13 +653,20 @@ function openEditModal(exhibition) {
 }
 
 // ── Upload ────────────────────────────────────────────────
-async function pollPhoto(photoId) {
-  for (let i = 0; i < 20; i++) {
-    const status = await api(`/api/admin/photos/${photoId}/status`);
-    if (["READY", "FAILED"].includes(status.processing_status)) return status;
-    await new Promise((r) => setTimeout(r, 1200));
+// Waits until every photo is READY/FAILED or 20 rounds (1.2s apart) have passed.
+// The server processes an upload's photos one after another, so each round checks
+// photos in order and stops at the first unfinished one — one request per round
+// instead of one per photo per round.
+async function pollPhotos(photoIds) {
+  let next = 0;
+  for (let round = 0; round < 20 && next < photoIds.length; round++) {
+    while (next < photoIds.length) {
+      const status = await api(`/api/admin/photos/${photoIds[next]}/status`);
+      if (!["READY", "FAILED"].includes(status.processing_status)) break;
+      next++;
+    }
+    if (next < photoIds.length) await new Promise((r) => setTimeout(r, 1200));
   }
-  return null;
 }
 
 async function uploadFiles(exhibitionId, files) {
@@ -679,7 +705,7 @@ async function uploadFiles(exhibitionId, files) {
     }
     if (photoIds.length > 0) {
       showToast(`${photoIds.length}개 파일 처리 중...`);
-      await Promise.all(photoIds.map(id => pollPhoto(id)));
+      await pollPhotos(photoIds);
     }
     showToast("업로드 및 처리 완료!");
   } catch (err) {
@@ -864,19 +890,7 @@ const handleRefresh = async () => {
 
 refreshButton?.addEventListener("click", handleRefresh);
 
-logoutButton?.addEventListener("click", async () => {
-  const button = document.querySelector('#logout-button');
-  if (button.disabled) return;
-  button.disabled = true;
-  try {
-    await api('/api/admin/auth/logout', { method: 'POST' });
-    window.location.replace('/admin/');
-  } catch (error) {
-    showToast(error.message + ' 로그아웃되지 않았습니다.', 'error');
-  } finally {
-    button.disabled = false;
-  }
-});
+bindLogoutButton();
 
 // ── Keyboard: Escape closes any open modal ──────────────────────
 document.addEventListener("keydown", (e) => {
@@ -901,20 +915,18 @@ window.addEventListener("pageshow", (event) => {
 });
 
 // ── Theme Toggle ──────────────────────────────────────────
-const themeToggle = document.querySelector("#theme-toggle");
-if (themeToggle) {
-  themeToggle.addEventListener("click", () => {
-    const current = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", current);
-    localStore.setItem("c2gno.theme", current);
-  });
-}
+bindThemeToggle();
 
 // ── Location Dropdown Logic ───────────────────────────────
+// COUNTRY_DATA is static: sort once instead of on every location row.
+let sortedCountryIds = null;
 function populateCountrySelect(selectElement, selectedCountryId = "") {
   if (!selectElement) return;
-  selectElement.innerHTML = `<option value="">-- 국가 선택 --</option>` + 
-    Object.keys(COUNTRY_DATA).sort((a,b) => COUNTRY_DATA[a].nameEn.localeCompare(COUNTRY_DATA[b].nameEn)).map(id => {
+  if (!sortedCountryIds) {
+    sortedCountryIds = Object.keys(COUNTRY_DATA).sort((a,b) => COUNTRY_DATA[a].nameEn.localeCompare(COUNTRY_DATA[b].nameEn));
+  }
+  selectElement.innerHTML = `<option value="">-- 국가 선택 --</option>` +
+    sortedCountryIds.map(id => {
       const c = COUNTRY_DATA[id];
       const selected = id === selectedCountryId ? "selected" : "";
       return `<option value="${id}" ${selected}>${c.nameEn} (${c.nameKo})</option>`;

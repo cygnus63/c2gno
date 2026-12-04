@@ -1,11 +1,11 @@
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, UTC
+from datetime import timedelta
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
-from .database import db_context
-from .models import SiteContent, VisitorLog
+from ..core.database import db_context
+from ..models import SiteContent, VisitorLog, utcnow_naive
 from .telegram import alert_text, send_telegram_message
 
 logger = logging.getLogger(__name__)
@@ -87,7 +87,7 @@ def configure_scheduler(scheduler, config: SchedulerConfig) -> None:
 
 async def send_weekly_report() -> None:
     logger.info("Generating weekly traffic report...")
-    now = datetime.now(UTC).replace(tzinfo=None)
+    now = utcnow_naive()
     one_week_ago = now - timedelta(days=7)
 
     total_visits = 0
@@ -134,7 +134,7 @@ async def send_weekly_report() -> None:
 async def auto_backup_job() -> None:
     logger.info("Running automatic backup...")
     try:
-        from .backup_service import create_backup
+        from .backup import create_backup
         import asyncio
         filename = await asyncio.to_thread(create_backup)
         logger.info(f"Automatic backup created: {filename}")
@@ -146,7 +146,7 @@ async def auto_backup_job() -> None:
 async def clean_old_visitor_logs() -> None:
     logger.info("Cleaning up old visitor logs...")
     try:
-        now = datetime.now(UTC).replace(tzinfo=None)
+        now = utcnow_naive()
         cutoff = now - timedelta(days=30)
         with db_context() as db:
             from sqlalchemy import delete

@@ -2,9 +2,9 @@ import logging
 from html import escape
 import httpx
 from sqlalchemy import select
-from .database import db_context
-from .models import SiteContent
-from .config import get_settings
+from ..core.database import db_context
+from ..models import SiteContent
+from ..core.config import get_settings
 
 logger = logging.getLogger(__name__)
 

@@ -3,9 +3,9 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 
-from .auth import decode_access_token, token_hash
+from .security import decode_access_token, token_hash
 from .database import get_db
-from .models import Admin, RevokedToken
+from ..models import Admin, RevokedToken
 
 
 def request_token(request: Request) -> str | None:

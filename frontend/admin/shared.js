@@ -1,4 +1,5 @@
 import { fetchJson } from "/assets/visitor/request.js?v=20260927";
+import { localStore } from "/assets/visitor/storage.js?v=20260927";
 
 export async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -53,3 +54,37 @@ export function showToast(message, type = "success") {
   }, 2800);
 }
 
+// ── Page shell (called explicitly by app.js / settings.js; nothing runs at import) ──
+
+// Authentication is carried by the server-managed HttpOnly cookie.
+// Purge credentials left by older releases.
+export function purgeLegacyAdminToken() {
+  localStore.removeItem("c2gno.admin.token");
+}
+
+export function bindLogoutButton() {
+  document.querySelector("#logout-button")?.addEventListener("click", async () => {
+    const button = document.querySelector('#logout-button');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await api('/api/admin/auth/logout', { method: 'POST' });
+      window.location.replace('/admin/');
+    } catch (error) {
+      showToast(error.message + ' 로그아웃되지 않았습니다.', 'error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+export function bindThemeToggle() {
+  const themeToggle = document.querySelector("#theme-toggle");
+  if (themeToggle) {
+    themeToggle.addEventListener("click", () => {
+      const current = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", current);
+      localStore.setItem("c2gno.theme", current);
+    });
+  }
+}

@@ -3,16 +3,19 @@ import "./app.js?v=20261005";
 import { COUNTRY_DATA } from "./countries.js?v=20260914";
 import { showNotice } from "./status.js";
 
+// Cache the request itself so concurrent callers for one country share a single fetch
+// (a failure still resolves to [] and stays cached).
 const _citiesCache = {};
-async function getCitiesData(iso2) {
+function getCitiesData(iso2) {
   if (!_citiesCache[iso2]) {
-    try {
-      const res = await fetch(`/api/public/cities?country=${iso2}`);
-      if (res.ok) _citiesCache[iso2] = await res.json();
-      else _citiesCache[iso2] = [];
-    } catch {
-      _citiesCache[iso2] = [];
-    }
+    _citiesCache[iso2] = (async () => {
+      try {
+        const res = await fetch(`/api/public/cities?country=${iso2}`);
+        return res.ok ? await res.json() : [];
+      } catch {
+        return [];
+      }
+    })();
   }
   return _citiesCache[iso2];
 }

@@ -3,6 +3,23 @@
    Flat · Luxury · Spacious · Mobile-First
    ============================================================ */
 
+/* Section index (search for the "── Name" banner; rule ORDER matters — do not reorder):
+   Fixed shell ......... Tokens · FOUC Prevention · Reset · Layout · Header · Nav links · Footer ·
+                         Bottom Controls · Back-to-top · Theme Toggle · HAMBURGER MENU · Frosted Glass Nav
+   Page content ........ Intro Overlay · Home Hero · Carousel Section · Page Hero ·
+                         Exhibition Fullscreen Hero · Gallery Feed (incl. .reveal-* card reveals) ·
+                         Exhibition Detail Photo Grid · Exhibition Grid · About Page · Lightbox
+   Admin UI ............ Upload Drop Zone · Admin Dock · Admin Modal · Admin Section Divider
+   Overrides ........... RESPONSIVE (≤1024 / ≤768) · Safe area · PREMIUM ENHANCEMENTS ·
+                         Custom Scrollbar · cross-document page transition · Mobile Lightbox Nav
+   Map page ............ "Interactive World Map" block · Visited Country Highlight · City Pins ·
+                         Tooltip Badge Variants
+   Tail (last) ......... Unified Location Components (visitor & admin form) · long-text wrap ·
+                         .load-notice / .recovery-link (status.js) · shared admin form sizing ·
+                         .map-exhibition-list
+   Classes toggled by JS: .nav-open (lib/ui.js) · .reveal-managed/.reveal-pending (reveal.js,
+   exhibition-entry.js) · .page-transition-fallback (transitions.js). */
+
 /* ── Fonts ─────────────────────────────────────────────── */
 @import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css");
 /* Paperlogy: loaded via CDN <link> in HTML <head> */

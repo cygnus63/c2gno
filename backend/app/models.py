@@ -6,7 +6,7 @@ from enum import StrEnum
 from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .database import Base
+from .core.database import Base
 
 
 def utcnow_naive() -> datetime:
