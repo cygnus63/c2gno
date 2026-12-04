@@ -1,4 +1,4 @@
-# 리팩토링 보고서 (2026-12-02, main 머지 반영)
+# 리팩토링 보고서 (2026-12-02, main 머지 반영 · 2026-12-04 자원 효율 리팩토링 추가)
 
 규칙: [`docs/CONVENTIONS.md`](./CONVENTIONS.md) · 원칙: 외부에서 관찰 가능한 동작·UI 완전 보존
 
@@ -101,25 +101,27 @@ frontend/visitor/                        frontend/visitor/
 
 공개 URL(HTML·JS·CSS·이미지 경로, API 경로)과 `?v=` 값은 하나도 바꾸지 않았다.
 
-## 4. 최적화 권장사항 (미수행)
+## 4. 최적화 권장사항 — 처리 현황 (2026-12-04 갱신)
+
+✅ = 6절의 자원 효율 리팩토링에서 처리 · ◐ = 일부 처리 · ⏸ = 보류(사유 기재)
 
 ### 백엔드
-1. 텔레그램 전송마다 DB 세션을 열어 토글을 확인하고 `httpx.AsyncClient`도 새로 만든다. 클라이언트 재사용과 설정 캐시가 가능하다.
-2. 관리자 `GET /api/admin/exhibitions`는 모든 전시의 모든 사진을 직렬화한다(공개 목록은 main이 요약 응답으로 이미 줄였다).
-3. `_validate_image_uploads`는 `file.size`만 확인하고, 이후 `await file.read()`로 전체를 메모리에 올린다(상한 20MB는 있음).
-4. `delete_backup`, `download_backup`이 같은 파일명 검증식을 각자 갖고 있다(`restore_backup`은 더 엄격한 별도 검증). 한 함수로 합칠 수 있으나 검증 강도가 달라 보류.
-5. `_cookie_secure()`가 매 요청 `get_settings()`를 호출한다(캐시되어 있어 영향은 작음).
+1. ⏸ 텔레그램 전송마다 DB 세션을 열어 토글을 확인하고 `httpx.AsyncClient`도 새로 만든다. 측정 결과 클라이언트 생성은 4.6ms이고 전송은 IP당 5분 1회로 제한돼 효과가 작다.
+2. ⏸ 관리자 `GET /api/admin/exhibitions`는 모든 전시의 모든 사진을 직렬화한다. visitor 관리자 모드(`fetchHiddenExhibitionForAdmin`, 전시 목록)도 이 응답의 `photos`를 쓰므로 응답 계약을 바꿔야 해서 보류.
+3. ✅ 업로드가 모든 파일을 `await file.read()`로 메모리에 올린 채 백그라운드 작업을 기다렸다 → 임시 파일 경로만 넘긴다.
+4. ⏸ `delete_backup`, `download_backup`이 같은 파일명 검증식을 각자 갖고 있다(`restore_backup`은 더 엄격한 별도 검증). 검증 강도가 달라 보류.
+5. ⏸ `_cookie_secure()`가 매 요청 `get_settings()`를 호출한다(lru_cache라 영향 없음).
 
 ### 프론트
-6. **모듈 요청 증가**: 이번 `lib/` 분리로 페이지마다 모듈 요청이 늘었다(visitor 7개). `<link rel="modulepreload">`나 릴리즈 시 번들링을 권장. visitor `/` 위치에는 Cache-Control 헤더가 없다.
-7. **GA 중복 로드 가능성**: HTML에 하드코딩된 gtag와 `bootAnalytics`의 동적 로드가 겹칠 수 있다.
-8. **리스너 누적**: `exhibition.js`는 관리자 새로고침마다 `loadExhibition`이 document·window 리스너를 다시 등록하고, 햄버거 버튼에는 click 핸들러가 두 개 붙는다(`bindPageActions` + `setupHamburger`).
-9. **masonry**: 카드마다 강제 reflow가 발생하고 resize 핸들러에 디바운스가 없다(ResizeObserver와 중복).
-10. `URL.createObjectURL` 미리보기를 해제하지 않는다.
-11. `map.js`가 `app.js`와 1,252줄짜리 `countries.js`를 함께 로드하고 d3/topojson을 CDN에서 가져온다. `getCitiesData`는 실패를 `[]`로 영구 캐시해 재시도하지 않는다(`app.js`는 재시도 가능).
-12. admin: 로그인 화면이 대시보드 코드와 `COUNTRY_DATA`(22KB)까지 모두 로드한다. `populateCountrySelect`는 위치 행을 추가할 때마다 전체를 다시 정렬한다. 백업 폴링이 겹칠 수 있고 페이지가 숨겨져도 계속된다.
-13. admin 행 렌더링은 버튼마다 리스너를 붙이고(이벤트 위임 가능), `pollPhoto`는 사진마다 폴링한다.
-14. 에셋: `profile_dark.jpg`(822KB), `profile.jpg`(396KB), `logo_black.png`(110KB)를 압축/WebP 변환할 수 있다.
+6. ⏸ **모듈 요청 증가**: `lib/` 분리로 페이지마다 모듈 요청이 늘었다(visitor 7개). `<link rel="modulepreload">`나 릴리즈 번들링, visitor `/` 위치의 Cache-Control은 배포·인프라 결정이라 보류.
+7. ⏸ **GA 중복 로드 가능성**: HTML 하드코딩 gtag와 `bootAnalytics` 동적 로드가 겹칠 수 있다. 수정하면 분석 동작이 바뀌어 보류.
+8. ◐ **리스너 누적**: `exhibition.js`의 scroll 리스너와 `setupHamburger`의 document/window 리스너가 다시 그릴 때마다 쌓이던 문제는 해결했다. 햄버거 버튼의 click 핸들러 2개(`bindPageActions`의 `.active` 토글 + `setupHamburger`)는 서로 다른 클래스를 토글하므로 유지했다.
+9. ◐ **masonry**: 무한 스크롤로 페이지를 붙일 때마다 모든 카드를 다시 재던 것(O(n²))을 새 카드만 재도록 바꿨다. resize 핸들러는 `setMasonrySpan`이 Set + rAF로 한 프레임에 묶기 때문에 그대로 두었다.
+10. ✅ `URL.createObjectURL` 미리보기: 새로 선택하면 이전 선택분을 해제한다.
+11. ◐ `map.js` `getCitiesData`: 같은 나라 동시 요청을 한 번으로 합쳤다. 실패를 `[]`로 영구 캐시하는 동작과 d3/topojson CDN 로드는 그대로다.
+12. ◐ admin: `populateCountrySelect` 정렬 캐시, 백업 폴링 겹침 해소는 처리했다. 로그인 화면의 대시보드 코드·`COUNTRY_DATA` 로드와 숨김 탭 폴링은 동작·구조 변경이라 보류.
+13. ◐ `pollPhoto` 사진별 폴링 → 순서대로 1개씩 확인한다. 버튼별 리스너(이벤트 위임)는 목록 규모가 작아 보류.
+14. ⏸ 에셋 `profile_dark.jpg`(822KB), `profile.jpg`(396KB), `logo_black.png`(110KB) 압축·WebP 변환은 화질 확인이 필요해 보류.
 
 ## 5. 보류 항목 (동작 보존이 불확실하거나 동작 변경이 필요한 지점)
 
@@ -145,9 +147,51 @@ frontend/visitor/                        frontend/visitor/
 - admin `settings.js`가 Escape 키로 `#create-modal`을 두 번 닫을 가능성(클래스 중복 시).
 - `mock_dashboard.html`은 참조하는 곳이 없다. 서빙되는 URL이라 삭제하지 않았다.
 - visitor `/assets/visitor/dialogs.js`는 `?v=` 없이 import돼서 캐시 갱신이 1시간 지연될 수 있다(admin 경유).
+- **EXIF 메타데이터 (2026-12-04 확인)**: `extract_exif`가 IFD0만 읽어서 카메라가 Exif 하위 IFD에 넣는 촬영일·렌즈·조리개·ISO를 놓친다. `_ratio_to_float`는 NaN/inf/잘못된 값을 그대로 돌려준다. 로컬 `backend/tests/test_media_metadata.py`의 8개 테스트가 이 동작을 기대하며 `main`에서도 실패한다. 기능 수정이라 이번 범위에서 제외했다(`fix/` 브랜치 권장).
 
 ### 배포 시 확인할 것
 - 새 `frontend/visitor/lib/`을 폴더째 배포해야 한다. 빠지면 visitor는 404, admin은 `try_files` 때문에 index.html이 대신 내려와 조용히 깨진다.
 - HTML과 `routes/pages.py`는 여전히 `app.js?v=20261005`, `exhibition.js?v=20261005`를 가리킨다. 새 JS를 확실히 받게 하려면 배포할 때 `?v=` 값을 올려야 한다(이 리팩토링에서는 HTML을 바꾸지 않았다). 안 올려도 옛 캐시본이 그대로 동작하므로 깨지지는 않는다.
-- 새 `lib/` import는 `?v=20261201`로 통일했다. 같은 모듈에 다른 `?v=`를 섞지 말 것(모듈이 두 번 로드됨).
+- 새 `lib/` import는 `?v=20261201`로 통일했다(6절에서 바뀐 `lib/ui.js`만 두 importer 모두 `?v=20261204`). 같은 모듈에 다른 `?v=`를 섞지 말 것(모듈이 두 번 로드됨).
 - 로거 이름이 모듈 경로 변경으로 바뀐다(`app.services` → `app.services.photos` 등). 기본 설정에서는 출력되지 않는다.
+
+## 6. 자원 효율 리팩토링 (2026-12-04)
+
+원칙은 같다. URL·응답 본문·렌더링은 바꾸지 않았다. 바뀐 것은 304 응답이 생긴 것(HTTP 의미상 동일한 결과)과 내부 자원 사용량뿐이다.
+
+### 변경 내용과 측정값
+
+| 대상 | 문제 | 변경 | 측정 (전 → 후) |
+|---|---|---|---|
+| `GET /api/public/cities` | 9MB JSON을 파이썬 객체로 상주시키고, 요청마다 전체 목록을 `jsonable_encoder`로 다시 직렬화(미국 17,341개) | 첫 요청 때 나라별 JSON 바이트로 한 번 인코딩해 두고 그대로 응답(`routes/cities.py`) | 미국 요청 CPU **349ms → ~0ms**, 상주 메모리 **50MB → 8.8MB**. 246개국 응답 바이트·헤더·OpenAPI 동일 |
+| `GET /media/derived/…` | `no-cache`라 브라우저가 매번 재검증하는데 서버가 304를 못 줘서 재방문 때마다 이미지 전체를 다시 전송. 요청마다 쿼리 2번(사진 + lazy 전시) + stat 2번 | 숨김 전시 접근 검사를 **먼저 한 뒤** `If-None-Match`/`If-Modified-Since`가 맞으면 304. 상태 조회 쿼리 1번, stat 1번(`routes/media.py`) | 갤러리 재방문 이미지 전송 **10KB → 3KB(헤더만)**. 실제 썸네일·WebP 크기만큼 절감. ETag·Cache-Control 값과 Range 응답은 그대로 |
+| 사진 업로드 | 여러 장 업로드 시 모든 파일 바이트를 백그라운드 작업 인자로 메모리에 들고 순차 처리를 기다림(20MB × N) | 요청 중에 임시 파일(`c2gno-upload-*`)로 옮기고 경로만 큐에 넣음. 작업이 읽은 뒤 성공·실패와 무관하게 삭제. 요청 실패 시 즉시 삭제(`services/storage.stage_upload`, `services/photos.process_photo_job`) | 동시 메모리 사용 **N개 파일 → 1개 파일** |
+| `/exhibitions/{slug}` · `/og` | 공유 페이지 렌더마다 전시의 모든 사진과 위치를 ORM으로 로드 | 커버/첫 사진의 `webp_path`만 조회(이전과 같은 선택 규칙: 이 전시 소속 커버 → id 순 첫 WebP) | 사진 수에 비례하던 로드 → 쿼리 2~3개 |
+| 트래픽 미들웨어 | 로깅 제외 대상(`/media`, `/assets` 등)도 먼저 클라이언트 IP를 계산 | 제외 검사를 먼저 수행 | 썸네일 요청마다 IP 파싱 생략 |
+| 백업 지문 | 저장소 전체 경로 문자열을 리스트에 모으고 파일마다 stat 2번 | 개수만 세고 stat 1번 | 지문 문자열 동일 |
+| visitor 갤러리 masonry | 페이지를 붙일 때마다 기존 카드까지 전부 재측정(O(n²)) | 그리드 폭이 그대로면 새 카드만 측정, 폭이 바뀌면 이전처럼 전체 | 40장 스크롤 시 스타일 읽기 **171 → 96**, span 불일치 0/40 |
+| `exhibition.js` | 새로 그릴 때마다(관리자 수정, bfcache 복귀) window scroll과 햄버거 document/window 리스너가 쌓임 | scroll은 1회 등록, `setupHamburger`는 이전 호출 리스너를 `AbortController`로 제거 | 3회 다시 그린 뒤 scroll **4 → 1**, document click/keydown **6 → 3**. 햄버거·헤더 동작 동일 |
+| `map.js` · admin 도시 목록 | 같은 나라 도시 목록을 동시에 여러 번 요청 | 진행 중인 요청 Promise를 캐시(실패 시 `[]` 영구 캐시는 유지) | 좌표 없는 한국 전시 3개: **3 → 1회** |
+| admin 업로드 폴링 | 사진마다 1.2초 간격 폴링을 동시에(N × 회차) | 순서대로 확인하고 첫 미완료 사진에서 멈춤(1.2초 × 최대 20회 동일) | 6장: **12 → 7회**(처리가 느릴수록 차이 커짐) |
+| admin 백업 상태 폴링 | `setInterval(async)`라 응답이 1초보다 느리면 요청이 겹치고 완료 처리가 두 번 될 수 있음 | 응답 후 1초 뒤 다음 요청 | — |
+| admin 국가 선택 · 업로드 미리보기 | 위치 행마다 국가 250개 재정렬, objectURL 미해제 | 정렬 1회 캐시, 새로 선택하면 이전 URL 해제 | — |
+
+### 측정했지만 하지 않은 것
+- **백업 gzip 압축 레벨**: JPEG·WebP는 이미 압축돼 있어 레벨 9/6/1의 시간·크기 차이가 없었다(13MB 기준 184/197/177ms, 비율 1.0000).
+- **텔레그램 `httpx` 클라이언트 재사용**: 생성 4.6ms, 호출 빈도가 낮아 효과가 작다. 이벤트 루프 수명 관리가 복잡해지는 만큼의 가치가 없다.
+
+### 검증
+| 대상 | 수단 | 결과 |
+|---|---|---|
+| 백엔드 회귀 | 기존 테스트 70개 + 신규 `test_resource_efficiency.py` 6개 (로컬, git 제외) | 68 통과. 실패 8개는 `main`과 같은 EXIF 테스트(5절 참고) |
+| 도시 API | 246개국 전체를 이전 직렬화(`jsonable_encoder` + `JSONResponse`)와 바이트 비교, 헤더·누락 파라미터 422·OpenAPI 비교 | 전부 동일 |
+| 미디어 304 | 숨김 전시 익명 요청은 validator가 맞아도 404, 관리자/공개는 304, 약한 ETag·목록·`*`·IMS, Range 206, 잘못된 경로 404. 이전 코드에서 같은 테스트가 실패하는지도 확인 | 통과 |
+| 업로드 | 3장 업로드 후 전부 READY·커버 지정, 깨진 파일은 FAILED. 두 경우 모두 임시 파일이 남지 않음 | 통과 |
+| OG | 기본 커버 / 지정 커버 / 다른 전시 사진을 가리키는 커버 / 커버 없음 / 사진 없음을 이전 선택 규칙과 비교 | 동일 |
+| 브라우저 | 실제 Chrome(Playwright)으로 이전 커밋과 작업 트리에서 같은 시나리오를 실행(갤러리 무한 스크롤, 재방문, 전시 페이지 3회 재렌더 + 햄버거·헤더, 지도, admin 6장 업로드) | 위 표의 측정값. 레이아웃·동작 차이 없음 |
+| 프론트 구문 | `node --check` (ESM) 전체 | 통과 |
+
+### 배포 시 확인할 것 (이번 변경분)
+- 백엔드 이미지를 다시 빌드해야 304·도시 캐시·업로드 스테이징이 적용된다. nginx는 조건부 요청 헤더를 그대로 전달하므로 설정 변경은 없다.
+- 업로드 임시 파일은 컨테이너의 기본 임시 디렉터리(Starlette가 업로드를 스풀하는 곳과 같음)에 생기고 처리 후 지워진다. 처리 도중 프로세스가 죽으면 남을 수 있다(사진은 재시작 시 FAILED 처리됨).
+- 바뀐 진입 스크립트: visitor `app.js`·`exhibition.js`·`map.js`, admin `app.js`·`settings.js`. 5절 "배포 시 확인할 것"과 같은 방침으로 HTML의 `?v=`는 올리지 않았다. 옛 캐시본도 새 백엔드와 그대로 동작한다. 바로 적용하려면 배포 때 함께 올린다(`map.js`의 `./app.js?v=` import도 HTML과 같은 값으로 맞출 것).
