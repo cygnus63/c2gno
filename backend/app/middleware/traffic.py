@@ -82,14 +82,15 @@ def fire_and_forget(coro):
 
 
 async def traffic_monitoring_middleware(request: Request, call_next):
-    ip = get_client_ip(request)
     path = request.url.path[:255]
-    user_agent = request.headers.get("user-agent", "")[:255]
 
-    # Exclude static assets from logging to prevent DB bloat
+    # Exclude static assets from logging to prevent DB bloat (checked first: these are
+    # the most frequent requests, e.g. every gallery thumbnail under /media/derived).
     if request.url.path in ("/health", "/health/") or path.startswith(("/assets", "/media", "/favicon")):
         return await call_next(request)
 
+    ip = get_client_ip(request)
+    user_agent = request.headers.get("user-agent", "")[:255]
     is_bot = bool(BOT_REGEX.search(user_agent))
     now = time.time()
 

@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sqlite3
+from stat import S_ISREG
 import tarfile
 import tempfile
 import threading
@@ -65,17 +66,22 @@ def get_current_state_fingerprint(settings) -> str:
     # 2. Storage info
     storage_path = settings.nas_photo_root
     if storage_path.exists():
-        files = []
+        # One stat per entry and a counter (not a list of every path) — storage can hold many files.
+        file_count = 0
         max_mtime = 0.0
         total_size = 0
         for f in storage_path.rglob("*"):
-            if f.is_file():
+            try:
                 stat = f.stat()
-                files.append(str(f.relative_to(storage_path)))
-                total_size += stat.st_size
-                if stat.st_mtime > max_mtime:
-                    max_mtime = stat.st_mtime
-        storage_info = f"{len(files)}_{total_size}_{max_mtime}"
+            except OSError:
+                continue
+            if not S_ISREG(stat.st_mode):
+                continue
+            file_count += 1
+            total_size += stat.st_size
+            if stat.st_mtime > max_mtime:
+                max_mtime = stat.st_mtime
+        storage_info = f"{file_count}_{total_size}_{max_mtime}"
     else:
         storage_info = "no_storage"
 

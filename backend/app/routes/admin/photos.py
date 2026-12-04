@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import selectinload, Session
 
@@ -14,6 +16,7 @@ from ...schemas import PhotoRead, PhotoStatusResponse
 from ...services.exhibitions import get_exhibition_with_photos, repair_exhibition_cover
 from ...services.photos import delete_photo_assets, process_photo_job
 from ...services.serializers import serialize_photo
+from ...services.storage import stage_upload
 
 
 router = APIRouter()
@@ -69,25 +72,34 @@ async def _queue_photo_uploads(
 ) -> dict:
     _validate_image_uploads(files)
     accepted: list[dict] = []
-    for file in files:
-        content = await file.read()
-        photo = Photo(
-            exhibition_id=exhibition_id,
-            original_filename=file.filename or "upload.bin",
-            storage_key=f"pending-{uuid4().hex}",
-            processing_status=ProcessingStatus.PENDING,
-        )
-        db.add(photo)
-        db.flush()
-        accepted.append({"photo_id": photo.id, "processing_status": photo.processing_status})
-        background_tasks.add_task(
-            process_photo_job,
-            photo.id,
-            exhibition_id,
-            photo.original_filename,
-            content,
-        )
-    db.commit()
+    staged_uploads: list[Path] = []
+    try:
+        for file in files:
+            # Queue a temp-file path, not the bytes (process_photo_job reads and deletes it).
+            staged = await run_in_threadpool(stage_upload, file.file)
+            staged_uploads.append(staged)
+            photo = Photo(
+                exhibition_id=exhibition_id,
+                original_filename=file.filename or "upload.bin",
+                storage_key=f"pending-{uuid4().hex}",
+                processing_status=ProcessingStatus.PENDING,
+            )
+            db.add(photo)
+            db.flush()
+            accepted.append({"photo_id": photo.id, "processing_status": photo.processing_status})
+            background_tasks.add_task(
+                process_photo_job,
+                photo.id,
+                exhibition_id,
+                photo.original_filename,
+                staged,
+            )
+        db.commit()
+    except BaseException:
+        # The queued jobs never run when the request fails; drop their staged files.
+        for staged in staged_uploads:
+            staged.unlink(missing_ok=True)
+        raise
     if len(accepted) == 1:
         return accepted[0]
     return {"items": accepted}

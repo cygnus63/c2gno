@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from datetime import datetime
+from pathlib import Path
 
 from .photo_metadata import extract_exif, extract_numeric_suffix, parse_filename_datetime
 from .storage import build_storage_key, delete_media_file, save_assets
@@ -16,7 +17,15 @@ from ..models import Exhibition, ExhibitionStatus, Photo, ProcessingStatus, utcn
 logger = logging.getLogger(__name__)
 
 
-def process_photo_job(photo_id: int, exhibition_id: int | None, original_filename: str, content: bytes) -> None:
+def process_photo_job(photo_id: int, exhibition_id: int | None, original_filename: str, staged_upload: Path) -> None:
+    """Background job for one uploaded file (staged by storage.stage_upload); always removes the staged file."""
+    try:
+        _process_photo(photo_id, exhibition_id, original_filename, staged_upload)
+    finally:
+        staged_upload.unlink(missing_ok=True)
+
+
+def _process_photo(photo_id: int, exhibition_id: int | None, original_filename: str, staged_upload: Path) -> None:
     with db_context() as db:
         photo = db.get(Photo, photo_id)
         if not photo:
@@ -24,6 +33,8 @@ def process_photo_job(photo_id: int, exhibition_id: int | None, original_filenam
         photo.processing_status = ProcessingStatus.PROCESSING
 
         try:
+            # Read only now: one file in memory at a time while a batch is processed.
+            content = staged_upload.read_bytes()
             storage_key = build_storage_key(original_filename)
             assets = save_assets(storage_key, content)
             exif = extract_exif(content)

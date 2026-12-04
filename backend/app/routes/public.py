@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import aliased, selectinload, Session
+from sqlalchemy.orm import aliased, lazyload, selectinload, Session
 
 from ..core.config import get_settings
 from ..core.database import get_db
@@ -186,15 +186,39 @@ def exhibition_detail(request: Request, slug: str, db: Session = Depends(get_db)
 @router.get("/exhibitions/{slug}/og", response_model=OgResponse)
 @limiter.limit("60/minute")
 def exhibition_og(request: Request, slug: str, db: Session = Depends(get_db)):
-    exhibition = _get_public_exhibition(db, slug)
+    # Also renders every /exhibitions/{slug} share page: look up only the two image paths
+    # it needs instead of loading the exhibition's whole photo list (and its locations).
+    exhibition = (
+        db.query(Exhibition)
+        .options(lazyload(Exhibition.locations))
+        .filter(Exhibition.slug == slug, Exhibition.status != ExhibitionStatus.HIDDEN)
+        .first()
+    )
+    if not exhibition:
+        raise HTTPException(status_code=404, detail="Exhibition not found")
 
     cover_image = None
     if exhibition.cover_photo_id:
-        cover_photo = next((p for p in exhibition.photos if p.id == exhibition.cover_photo_id), None)
-        if cover_photo and cover_photo.webp_path:
-            cover_image = media_url(cover_photo.webp_path)
-            
-    first_image = cover_image or next((media_url(photo.webp_path) for photo in exhibition.photos if photo.webp_path), None)
+        cover_webp_path = (
+            db.query(Photo.webp_path)
+            .filter(Photo.id == exhibition.cover_photo_id, Photo.exhibition_id == exhibition.id)
+            .scalar()
+        )
+        if cover_webp_path:
+            cover_image = media_url(cover_webp_path)
+
+    if cover_image:
+        first_image = cover_image
+    else:
+        # Same pick as iterating exhibition.photos (loaded in id order): first non-empty webp.
+        first_webp_path = (
+            db.query(Photo.webp_path)
+            .filter(Photo.exhibition_id == exhibition.id, Photo.webp_path != "")
+            .order_by(Photo.id)
+            .limit(1)
+            .scalar()
+        )
+        first_image = media_url(first_webp_path)
     settings = get_settings()
 
     # Cache-busting: updated_at 타임스탬프를 쿼리 파라미터로 추가하여
